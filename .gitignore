@@ -1,0 +1,14 @@
+build*/
+.DS_Store
+*.nam
+*.wav
+*.aif
+*.aiff
+*.flac
+*.pt
+*.onnx
+captures/
+measurements/
+__pycache__/
+
+.venv/

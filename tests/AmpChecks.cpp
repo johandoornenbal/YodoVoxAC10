@@ -1,0 +1,82 @@
+#include "AmpEngine.h"
+#include <cmath>
+#include <iostream>
+#include <vector>
+#include <algorithm>
+#include <numeric>
+#include <stdexcept>
+
+void check(bool pass,const char* message) {
+    if(!pass)throw std::runtime_error(message);
+}
+std::vector<float> signal(double rate,float level,int n,float hz=440.f) {
+    std::vector<float> v(static_cast<std::size_t>(n));
+    for(int i=0;i<n;++i)v[i]=level*std::sin(2.f*yodo::pi*hz*i/static_cast<float>(rate));
+    return v;
+}
+void render(std::vector<float>& v,double rate,yodo::Controls c,int stride=127) {
+    yodo::AmpEngine amp;amp.prepare(rate,c);
+    for(std::size_t i=0;i<v.size();i+=stride) {
+        float* p[]={v.data()+i};amp.process(p,1,1,static_cast<int>(std::min<std::size_t>(stride,v.size()-i)));
+    }
+}
+float rms(const std::vector<float>& v) {
+    double sum=0; for(std::size_t i=v.size()/2;i<v.size();++i)sum+=v[i]*v[i];
+    return std::sqrt(sum/(v.size()-v.size()/2));
+}
+float harmonics(const std::vector<float>& v,double sr,int hz) {
+    auto mag=[&](int h){
+        double r=0,im=0;
+        for(std::size_t i=v.size()/2;i<v.size();++i) {
+            double a=2.*std::numbers::pi*hz*h*i/sr;r+=v[i]*std::cos(a);im+=v[i]*std::sin(a);
+        }
+        return std::hypot(r,im);
+    };
+    double sum=0;for(int h=2;h<=8;++h)sum+=std::pow(mag(h),2.);
+    return static_cast<float>(std::sqrt(sum)/mag(1));
+}
+int main() try {
+    yodo::Oversampler os;os.reset();
+    std::array<float,80> impulse{};
+    for(std::size_t i=0;i<impulse.size();++i)impulse[i]=os.tick(i==0?1.f:0.f,[](float x){return x;});
+    check(std::distance(impulse.begin(),std::max_element(impulse.begin(),impulse.end()))==yodo::AmpEngine::latencySamples,"oversampling latency");
+    check(std::abs(std::accumulate(impulse.begin(),impulse.end(),0.f)-1.f)<.001f,"oversampling unity DC gain");
+    for(double rate:{44100.,48000.,88200.,96000.}) {
+        int n=static_cast<int>(rate*.5);
+        auto clean=yodo::presets[0].controls;clean.reverb=0;clean.output=0;
+        auto edge=yodo::presets[2].controls;edge.reverb=0;edge.output=0;
+        auto crunch=yodo::presets[4].controls;crunch.reverb=0;crunch.output=0;
+        auto a=signal(rate,.15f,n),b=a,c=a,d=a;
+        render(a,rate,clean);render(b,rate,edge);render(c,rate,crunch);render(d,rate,clean,17);
+        check(a==d,"block-size-dependent DSP");
+        check(std::all_of(a.begin(),a.end(),[](float x){return std::isfinite(x);}),"nonfinite output");
+        float cleanTHD=harmonics(a,rate,440),edgeTHD=harmonics(b,rate,440),crunchTHD=harmonics(c,rate,440);
+        std::cout<<rate<<" Hz: clean THD="<<cleanTHD<<", edge="<<edgeTHD<<", crunch="<<crunchTHD<<'\n';
+        check(rms(a)>.015f,"clean tone too quiet");
+        check(cleanTHD<.06f,"clean not sufficiently clean");
+        check(edgeTHD>cleanTHD*1.25f && crunchTHD>edgeTHD*1.3f,"gain does not increase harmonics");
+        auto low=clean,high=clean;low.treble=0;high.treble=10;
+        auto l=signal(rate,.04f,n,2700),h=l;render(l,rate,low);render(h,rate,high);
+        check(rms(h)>rms(l)*1.5f,"treble control ineffective");
+        low=clean;high=clean;low.bass=0;high.bass=10;
+        l=signal(rate,.04f,n,100);h=l;render(l,rate,low);render(h,rate,high);
+        check(rms(h)>rms(l)*1.5f,"bass control ineffective");
+        auto noCab=clean;noCab.cabinet=false;
+        l=signal(rate,.04f,n,9000);h=l;render(l,rate,clean);render(h,rate,noCab);
+        check(rms(h)>rms(l)*5.f,"cabinet filter ineffective");
+        std::vector<float> silence(static_cast<std::size_t>(n),0.f);render(silence,rate,clean);
+        check(rms(silence)<1.e-6f,"unexpected noise in silence");
+        auto wet=clean;wet.reverb=10;
+        std::vector<float> tail(static_cast<std::size_t>(n),0.f);tail[0]=.8f;render(tail,rate,wet);
+        check(rms(tail)>1.e-6f,"reverb tail missing");
+        auto lch=signal(rate,.2f,n),rch=lch;
+        yodo::AmpEngine stereo;stereo.prepare(rate,clean);float* ptrs[]={lch.data(),rch.data()};
+        stereo.process(ptrs,2,2,n);
+        check(lch==rch,"unexpected stereo crosstalk");
+        // Exercise frame-by-frame smoothing, extreme parameters and mono to stereo.
+        auto extreme=crunch;extreme.input=18;extreme.output=6;extreme.master=10;extreme.gain=10;extreme.reverb=10;
+        stereo.setControls(extreme);stereo.process(ptrs,2,1,n);
+        check(std::all_of(rch.begin(),rch.end(),[](float x){return std::isfinite(x)&&std::abs(x)<8.f;}),"extreme settings unstable");
+    }
+    std::cout<<"DSP checks passed\n";return 0;
+} catch(const std::exception& e) {std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}

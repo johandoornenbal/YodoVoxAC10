@@ -1,0 +1,26 @@
+name: Build Apple Silicon plugins
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm arm64
+        run: test "$(uname -m)" = arm64
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: Build
+        run: cmake --build build --config Release --parallel 3
+      - name: Test DSP, state and editor
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Sign and archive bundles
+        run: |
+          codesign --force --deep --sign - build/YodoVoxAC10_artefacts/Release/VST3/YodoVoxAC10.vst3
+          codesign --force --deep --sign - build/YodoVoxAC10_artefacts/Release/AU/YodoVoxAC10.component
+          mkdir dist
+          ditto -c -k --sequesterRsrc --keepParent build/YodoVoxAC10_artefacts/Release/VST3/YodoVoxAC10.vst3 dist/YodoVoxAC10-vst3-macOS-arm64.zip
+          ditto -c -k --sequesterRsrc --keepParent build/YodoVoxAC10_artefacts/Release/AU/YodoVoxAC10.component dist/YodoVoxAC10-au-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YodoVoxAC10-macOS-arm64
+          path: dist/*.zip

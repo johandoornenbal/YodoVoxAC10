@@ -1,0 +1,250 @@
+#include <JuceHeader.h>
+#include "AmpEngine.h"
+#include <atomic>
+#include <array>
+#include <memory>
+
+namespace {
+using juce::AudioProcessorValueTreeState;
+using juce::Colour;
+using juce::String;
+
+struct KnobSpec { const char* id; const char* name; float min, max, initial; const char* suffix; };
+constexpr std::array<KnobSpec,7> knobs {{
+    {"input","INPUT",-18.f,18.f,0.f," dB"},
+    {"gain","GAIN",0.f,10.f,2.4f,""},
+    {"bass","BASS",0.f,10.f,4.5f,""},
+    {"treble","TREBLE",0.f,10.f,5.5f,""},
+    {"master","MASTER",0.f,10.f,4.5f,""},
+    {"reverb","REVERB",0.f,10.f,1.5f,""},
+    {"output","OUTPUT",-24.f,6.f,-6.f," dB"}
+}};
+AudioProcessorValueTreeState::ParameterLayout makeLayout() {
+    AudioProcessorValueTreeState::ParameterLayout l;
+    for(const auto& k:knobs)
+        l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{k.id,1},k.name,
+             juce::NormalisableRange<float>(k.min,k.max,.01f),k.initial,
+             juce::AudioParameterFloatAttributes().withLabel(k.suffix)));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"cabinet",1},"Cabinet",true));
+    return l;
+}
+
+class Processor final : public juce::AudioProcessor {
+public:
+    Processor(): AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true)
+                          .withOutput("Output",juce::AudioChannelSet::stereo(),true)),
+                 state(*this,nullptr,"YodoVoxAC10",makeLayout()) {
+        for(std::size_t i=0;i<knobs.size();++i)values[i]=state.getRawParameterValue(knobs[i].id);
+        cabinet=state.getRawParameterValue("cabinet");
+        setLatencySamples(yodo::AmpEngine::latencySamples);
+    }
+    const String getName() const override { return "YodoVoxAC10"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 3.; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const String getProgramName(int) override { return {}; }
+    void changeProgramName(int,const String&) override {}
+    bool hasEditor() const override { return true; }
+    juce::AudioProcessorEditor* createEditor() override;
+    bool isBusesLayoutSupported(const BusesLayout& l) const override {
+        const auto in=l.getMainInputChannelSet(),out=l.getMainOutputChannelSet();
+        return (in==juce::AudioChannelSet::mono() && (out==in || out==juce::AudioChannelSet::stereo()))
+              || (in==juce::AudioChannelSet::stereo() && out==in);
+    }
+    yodo::Controls controls() const noexcept {
+        return {values[0]->load(),values[1]->load(),values[2]->load(),values[3]->load(),
+                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f};
+    }
+    void prepareToPlay(double rate,int) override {
+        amp.prepare(rate,controls());
+        inputPeak.store(0);outputPeak.store(0);
+    }
+    void releaseResources() override {}
+    void processBlock(juce::AudioBuffer<float>& buffer,juce::MidiBuffer& midi) override {
+        juce::ScopedNoDenormals noDenormals;
+        midi.clear();
+        const int in=getTotalNumInputChannels(),out=getTotalNumOutputChannels(),n=buffer.getNumSamples();
+        if(n==0||in==0||out==0)return;
+        for(int ch=in;ch<out;++ch)buffer.clear(ch,0,n);
+        float peak=0.f;
+        for(int ch=0;ch<in;++ch)peak=std::max(peak,buffer.getMagnitude(ch,0,n));
+        inputPeak.store(peak,std::memory_order_relaxed);
+        amp.setControls(controls());
+        amp.process(buffer.getArrayOfWritePointers(),out,in,n);
+        peak=0.f;
+        for(int ch=0;ch<out;++ch)peak=std::max(peak,buffer.getMagnitude(ch,0,n));
+        outputPeak.store(peak,std::memory_order_relaxed);
+    }
+    void getStateInformation(juce::MemoryBlock& b) override {
+        if(auto xml=state.copyState().createXml())copyXmlToBinary(*xml,b);
+    }
+    void setStateInformation(const void* data,int size) override {
+        if(auto xml=getXmlFromBinary(data,size))
+            if(xml->hasTagName(state.state.getType()))state.replaceState(juce::ValueTree::fromXml(*xml));
+    }
+    void applyPreset(const yodo::Preset& p) {
+        const auto& c=p.controls;
+        std::array<float,7> vs{c.input,c.gain,c.bass,c.treble,c.master,c.reverb,c.output};
+        for(std::size_t i=0;i<knobs.size();++i) {
+            if(auto* param=state.getParameter(knobs[i].id)) {
+                param->beginChangeGesture();param->setValueNotifyingHost(param->convertTo0to1(vs[i]));param->endChangeGesture();
+            }
+        }
+        if(auto* param=state.getParameter("cabinet")) {
+            param->beginChangeGesture();param->setValueNotifyingHost(c.cabinet?1.f:0.f);param->endChangeGesture();
+        }
+    }
+    AudioProcessorValueTreeState state;
+    std::atomic<float> inputPeak{0},outputPeak{0};
+private:
+    yodo::AmpEngine amp;
+    std::array<std::atomic<float>*,7> values{};
+    std::atomic<float>* cabinet{};
+};
+
+constexpr auto bg=0xff171b1b;
+constexpr auto panel=0xff222a29;
+constexpr auto pale=0xffeee5cf;
+constexpr auto accent=0xffdba968;
+constexpr auto muted=0xffa4ada5;
+constexpr auto teal=0xff79bfb0;
+
+class DialLook final : public juce::LookAndFeel_V4 {
+public:
+    DialLook() {
+        setColour(juce::Slider::textBoxTextColourId,Colour(pale));
+        setColour(juce::Slider::textBoxBackgroundColourId,Colour(bg));
+        setColour(juce::Slider::textBoxOutlineColourId,Colour(0xff49534c));
+        setColour(juce::ComboBox::backgroundColourId,Colour(bg));
+        setColour(juce::ComboBox::outlineColourId,Colour(0xff69766c));
+        setColour(juce::ComboBox::textColourId,Colour(pale));
+        setColour(juce::ComboBox::arrowColourId,Colour(accent));
+        setColour(juce::PopupMenu::backgroundColourId,Colour(bg));
+        setColour(juce::PopupMenu::textColourId,Colour(pale));
+        setColour(juce::PopupMenu::highlightedBackgroundColourId,Colour(0xff45564f));
+        setColour(juce::ToggleButton::textColourId,Colour(pale));
+        setColour(juce::ToggleButton::tickColourId,Colour(teal));
+        setColour(juce::ToggleButton::tickDisabledColourId,Colour(muted));
+    }
+    void drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,float pos,float start,float end,juce::Slider&) override {
+        const float r=std::min(w,h)*.42f, cx=x+w*.5f, cy=y+h*.5f, angle=start+pos*(end-start);
+        auto arc=[&](float a,float b,float radius,Colour c,float thickness) {
+            if(b<=a)return;
+            juce::Path p;p.addCentredArc(cx,cy,radius,radius,0.f,a,b,true);
+            g.setColour(c);g.strokePath(p,juce::PathStrokeType(thickness,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        };
+        arc(start,end,r+5.f,Colour(0xff56635a),3.f);
+        arc(start,angle,r+5.f,Colour(accent),3.f);
+        for(int i=0;i<=10;++i) {
+            float a=start+(end-start)*i/10.f;
+            const float s=std::sin(a),c=-std::cos(a);
+            g.setColour(Colour(0xff778175));
+            g.drawLine(cx+s*(r+10),cy+c*(r+10),cx+s*(r+13),cy+c*(r+13),i%5==0?1.6f:.8f);
+        }
+        g.setColour(Colour(0xff0a100f)); g.fillEllipse(cx-r+1,cy-r+3,r*2,r*2);
+        g.setGradientFill(juce::ColourGradient(Colour(0xff626c60),cx,cy-r,Colour(0xff252c28),cx,cy+r,false));
+        g.fillEllipse(cx-r,cy-r,2*r,2*r);
+        g.setColour(Colour(0xff9a9e85));g.drawEllipse(cx-r,cy-r,r*2,r*2,1.2f);
+        g.setColour(Colour(0xff333c35));g.drawEllipse(cx-r+4,cy-r+4,r*2-8,r*2-8,1.1f);
+        g.setColour(Colour(pale));
+        g.drawLine(cx+std::sin(angle)*r*.35f,cy-std::cos(angle)*r*.35f,
+                   cx+std::sin(angle)*r*.76f,cy-std::cos(angle)*r*.76f,3.8f);
+    }
+};
+
+class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
+public:
+    explicit Editor(Processor& p):AudioProcessorEditor(p),proc(p) {
+        setLookAndFeel(&look);
+        for(std::size_t i=0;i<knobs.size();++i) {
+            auto& s=dials[i];
+            s.setName(knobs[i].name);
+            s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            s.setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);
+            s.setTextBoxStyle(juce::Slider::TextBoxBelow,false,78,25);
+            s.setTextValueSuffix(knobs[i].suffix);
+            s.setNumDecimalPlacesToDisplay(1);
+            s.setDoubleClickReturnValue(true,knobs[i].initial);
+            addAndMakeVisible(s);
+            dialAttachments[i]=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.state,knobs[i].id,s);
+        }
+        addAndMakeVisible(preset);
+        preset.setTextWhenNothingSelected("Choose a factory tone");
+        for(std::size_t i=0;i<yodo::presets.size();++i)preset.addItem(yodo::presets[i].name,static_cast<int>(i)+1);
+        preset.onChange=[this]{
+            const int index=preset.getSelectedId()-1;
+            if(index>=0&&index<static_cast<int>(yodo::presets.size())) {
+                proc.applyPreset(yodo::presets[static_cast<std::size_t>(index)]);
+                // A preset is an action, not an always-accurate label after edits.
+                preset.setSelectedId(0,juce::dontSendNotification);
+            }
+        };
+        addAndMakeVisible(cabinet);
+        cabinet.setButtonText("Cabinet");
+        cabAttachment=std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.state,"cabinet",cabinet);
+        setSize(820,410);startTimerHz(30);
+    }
+    ~Editor() override { stopTimer();setLookAndFeel(nullptr); }
+    void resized() override {
+        preset.setBounds(535,29,253,34);
+        const int left=28, step=109;
+        for(std::size_t i=0;i<knobs.size();++i)dials[i].setBounds(left+static_cast<int>(i)*step,133,109,117);
+        cabinet.setBounds(654,286,126,30);
+    }
+    void paint(juce::Graphics& g) override {
+        g.fillAll(Colour(bg));
+        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,381,12);
+        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,377,11);
+        g.setColour(Colour(teal));g.fillRoundedRectangle(32,26,4,43,2);
+        g.setColour(Colour(pale));g.setFont(juce::FontOptions(32.f,juce::Font::bold));g.drawText("Yodo AC10",46,22,360,40,juce::Justification::centredLeft);
+        g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.5f));g.drawText("TEN-WATT BRITISH VOICING",47,62,400,19,juce::Justification::centredLeft);
+        g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,99,760,167,8);
+        g.setColour(Colour(0xff68756a));g.drawRoundedRectangle(30,99,760,167,8,1);
+        for(std::size_t i=0;i<knobs.size();++i) {
+            g.setColour(Colour(i==1?accent:pale));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
+            g.drawText(knobs[i].name,28+static_cast<int>(i)*109,111,109,20,juce::Justification::centred);
+        }
+        meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
+        g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
+        g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4× oversampling",650,324,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  ·  v0.1",650,348,140,21,juce::Justification::centredLeft);
+        g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,377,760,5,2);
+        g.setColour(Colour(accent));g.fillRoundedRectangle(30,377,134,5,2);
+    }
+private:
+    void timerCallback() override {
+        shownIn=std::max(proc.inputPeak.exchange(0.f),shownIn*.84f);
+        shownOut=std::max(proc.outputPeak.exchange(0.f),shownOut*.84f);
+        repaint(30,278,580,89);
+    }
+    static void meter(juce::Graphics& g,int x,int y,const char* name,float peak) {
+        constexpr int width=474;
+        const float db=juce::Decibels::gainToDecibels(peak,-60.f);
+        const float frac=juce::jlimit(0.f,1.f,(db+60.f)/60.f);
+        g.setFont(juce::FontOptions(12.f,juce::Font::bold));g.setColour(Colour(pale));g.drawText(name,x,y,40,17,juce::Justification::centredLeft);
+        g.setColour(Colour(0xff131b17));g.fillRoundedRectangle(static_cast<float>(x+43),static_cast<float>(y+2),static_cast<float>(width),13,3);
+        for(int i=0;i<48;++i) {
+            bool lit=(i+1)/48.f<=frac;
+            g.setColour(lit?Colour(i>44?0xffde715a:i>39?accent:teal):Colour(0xff36453e));
+            g.fillRoundedRectangle(static_cast<float>(x+45+i*9.8f),static_cast<float>(y+4),7.4f,9,1);
+        }
+        g.setColour(Colour(muted));g.setFont(juce::FontOptions(10.5f));
+        g.drawText(db<=-60.f?"-inf":String(db,1)+" dB",x+521,y,53,17,juce::Justification::centredRight);
+    }
+    Processor& proc;
+    DialLook look;
+    std::array<juce::Slider,7> dials;
+    std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,7> dialAttachments;
+    juce::ComboBox preset;
+    juce::ToggleButton cabinet;
+    std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> cabAttachment;
+    float shownIn=0.f,shownOut=0.f;
+};
+juce::AudioProcessorEditor* Processor::createEditor(){return new Editor(*this);}
+} // namespace
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new Processor();}
