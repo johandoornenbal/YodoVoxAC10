@@ -1,0 +1,80 @@
+# YodoVoxAC10
+
+A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime and soft breakup of a small British ten-watt valve combo. VST3 and AU, with a custom Doornenbal Audio editor.
+
+**Version 0.1 is an original, hand-voiced DSP prototype, not a measured AC10 circuit or a trained NAM model.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+
+## Start here
+
+Use a mono guitar DI or a stereo recorded signal. Set the interface to instrument/Hi-Z and avoid clipping it. Disable REAPER input monitoring on any duplicate dry path.
+
+| Control | Function |
+|---|---|
+| Input | ±18 dB trim before the amp. Start at 0 dB. |
+| Gain | Low end emphasizes clean chime; middle opens into breakup. |
+| Bass / Treble | Broad frequency shaping before the nonlinear stages. |
+| Master | Drives the power-stage approximation; unlike Output, it changes the sound. |
+| Reverb | Post-cabinet room ambience, off at zero. |
+| Output | Independent post-amp level; turn down if OUT reaches 0 dBFS. |
+| Cabinet | Bypass the synthesized speaker contour for external IRs/cab simulation. |
+
+The five factory tones are actions in the drop-down, from **Glassy clean** and **Chime** through **Just breaking**, **Warm edge** and **British crunch**. They update every control and are automatable. Custom knob positions are remembered in the DAW project. Double-click a knob to reset it, or type the value in its box.
+
+Input meter shows the incoming signal before Input trim; output meter shows the final signal. Let your loudest strums remain comfortably below 0 dBFS on both meters. The amp stage uses fixed 4× oversampling with 16 samples of reported latency (about 0.33 ms at 48 kHz), not including interface/DAW buffering. Cabinet ON uses a synthesized filter, not an actual speaker IR. Reverb is an original simple digital room.
+
+## Build, sign and install (Apple Silicon)
+
+Close REAPER or other DAWs. Install Xcode Command Line Tools and CMake 3.22+:
+
+```sh
+xcode-select --install # if not already installed
+brew install cmake   # if not already installed
+git clone https://github.com/johandoornenbal/YodoVoxAC10.git
+cd YodoVoxAC10
+bash scripts/build-sign-install-mac.sh
+```
+
+This configures a native arm64 Release build, runs the DSP and JUCE wrapper checks, ad-hoc signs each bundle and installs:
+
+- `~/Library/Audio/Plug-Ins/VST3/YodoVoxAC10.vst3`
+- `~/Library/Audio/Plug-Ins/Components/YodoVoxAC10.component`
+
+Restart REAPER and rescan plugins. Use the VST3 first; select the AU if desired. A downloaded and unpacked CI artifact can also be installed one bundle at a time:
+
+```sh
+bash scripts/build-sign-install-mac.sh --install-only "/path/to/YodoVoxAC10.vst3"
+```
+
+Other commands:
+
+```sh
+bash scripts/build.sh                           # compile / test only
+bash scripts/install.sh                         # sign / install built bundles
+bash scripts/uninstall.sh                       # remove these two per-user bundles only
+bash scripts/build.sh -DJUCE_PATH=/path/to/JUCE   # local JUCE checkout
+```
+
+Optional overrides: `YODO_BUILD_DIR`, `YODO_JOBS`, `YODO_VST3_DIR`, `YODO_AU_DIR`. The build pins the JUCE 8.0.12 commit used by YodoInflator. CI on macOS builds VST3/AU and uploads signed bundles. No notarization is provided.
+
+## DSP testing / NAM reference workflow
+
+The amp engine can be built and tested independently of JUCE:
+
+```sh
+cmake -S . -B build-dsp -DYODO_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build-dsp
+ctest --test-dir build-dsp --output-on-failure
+```
+
+Without CMake:
+
+```sh
+mkdir -p build-dsp
+c++ -std=c++20 -O2 -I Source tests/AmpChecks.cpp -o build-dsp/amp_checks
+build-dsp/amp_checks
+c++ -std=c++20 -O2 -I Source tools/AmpRender.cpp -o build-dsp/amp_render
+```
+
+See [NAM A2 reference and calibration workflow](docs/NAM_CALIBRATION.md) for a reproducible way to compare this engine with **locally obtained, authorized** NAM captures. This version does not contain a NAM runtime or load NAM captures in the plugin. The offline workflow measures harmonic response and can fit the existing controls against a local capture. Neither capture files nor measurements should be committed.
+
+See [DSP design](docs/DSP.md) and [third-party notices](THIRD_PARTY.md). The source is initially GPLv3, following YodoInflator's setup.
