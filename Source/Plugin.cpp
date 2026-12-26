@@ -26,6 +26,7 @@ AudioProcessorValueTreeState::ParameterLayout makeLayout() {
              juce::NormalisableRange<float>(k.min,k.max,.01f),k.initial,
              juce::AudioParameterFloatAttributes().withLabel(k.suffix)));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"cabinet",1},"Cabinet",true));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"tight",2},"Tight edge",false));
     return l;
 }
 
@@ -35,6 +36,7 @@ public:
                           .withOutput("Output",juce::AudioChannelSet::stereo(),true)),
                  state(*this,nullptr,"YodoVoxAC10",makeLayout()) {
         for(std::size_t i=0;i<knobs.size();++i)values[i]=state.getRawParameterValue(knobs[i].id);
+        tight=state.getRawParameterValue("tight");
         cabinet=state.getRawParameterValue("cabinet");
         setLatencySamples(yodo::AmpEngine::latencySamples);
     }
@@ -57,7 +59,7 @@ public:
     }
     yodo::Controls controls() const noexcept {
         return {values[0]->load(),values[1]->load(),values[2]->load(),values[3]->load(),
-                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f};
+                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f};
     }
     void prepareToPlay(double rate,int) override {
         amp.prepare(rate,controls());
@@ -94,6 +96,9 @@ public:
                 param->beginChangeGesture();param->setValueNotifyingHost(param->convertTo0to1(vs[i]));param->endChangeGesture();
             }
         }
+        if(auto* param=state.getParameter("tight")) {
+            param->beginChangeGesture();param->setValueNotifyingHost(c.tight?1.f:0.f);param->endChangeGesture();
+        }
         if(auto* param=state.getParameter("cabinet")) {
             param->beginChangeGesture();param->setValueNotifyingHost(c.cabinet?1.f:0.f);param->endChangeGesture();
         }
@@ -104,6 +109,7 @@ private:
     yodo::AmpEngine amp;
     std::array<std::atomic<float>*,7> values{};
     std::atomic<float>* cabinet{};
+    std::atomic<float>* tight{};
 };
 
 constexpr auto bg=0xff171b1b;
@@ -172,6 +178,7 @@ public:
             addAndMakeVisible(s);
             dialAttachments[i]=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.state,knobs[i].id,s);
         }
+        preset.setComponentID("preset");
         addAndMakeVisible(preset);
         preset.setTextWhenNothingSelected("Choose a factory tone");
         for(std::size_t i=0;i<yodo::presets.size();++i)preset.addItem(yodo::presets[i].name,static_cast<int>(i)+1);
@@ -183,6 +190,9 @@ public:
                 preset.setSelectedId(0,juce::dontSendNotification);
             }
         };
+        addAndMakeVisible(tight);
+        tight.setButtonText("Tight edge");
+        tightAttachment=std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.state,"tight",tight);
         addAndMakeVisible(cabinet);
         cabinet.setButtonText("Cabinet");
         cabAttachment=std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.state,"cabinet",cabinet);
@@ -193,7 +203,8 @@ public:
         preset.setBounds(535,29,253,34);
         const int left=28, step=109;
         for(std::size_t i=0;i<knobs.size();++i)dials[i].setBounds(left+static_cast<int>(i)*step,133,109,117);
-        cabinet.setBounds(654,286,126,30);
+        tight.setBounds(644,274,144,26);
+        cabinet.setBounds(644,300,144,26);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(Colour(bg));
@@ -210,8 +221,8 @@ public:
         }
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
-        g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4× oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  ·  v0.1",650,348,140,21,juce::Justification::centredLeft);
+        g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  v0.3",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,377,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,377,134,5,2);
     }
@@ -222,7 +233,7 @@ private:
         repaint(30,278,580,89);
     }
     static void meter(juce::Graphics& g,int x,int y,const char* name,float peak) {
-        constexpr int width=474;
+        constexpr int width=454;
         const float db=juce::Decibels::gainToDecibels(peak,-60.f);
         const float frac=juce::jlimit(0.f,1.f,(db+60.f)/60.f);
         g.setFont(juce::FontOptions(12.f,juce::Font::bold));g.setColour(Colour(pale));g.drawText(name,x,y,40,17,juce::Justification::centredLeft);
@@ -230,18 +241,18 @@ private:
         for(int i=0;i<48;++i) {
             bool lit=(i+1)/48.f<=frac;
             g.setColour(lit?Colour(i>44?0xffde715a:i>39?accent:teal):Colour(0xff36453e));
-            g.fillRoundedRectangle(static_cast<float>(x+45+i*9.8f),static_cast<float>(y+4),7.4f,9,1);
+            g.fillRoundedRectangle(static_cast<float>(x+45+i*9.4f),static_cast<float>(y+4),7.4f,9,1);
         }
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(10.5f));
-        g.drawText(db<=-60.f?"-inf":String(db,1)+" dB",x+521,y,53,17,juce::Justification::centredRight);
+        g.drawText(db<=-60.f?"-inf":String(db,1)+" dB",x+502,y,59,17,juce::Justification::centredRight);
     }
     Processor& proc;
     DialLook look;
     std::array<juce::Slider,7> dials;
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,7> dialAttachments;
     juce::ComboBox preset;
-    juce::ToggleButton cabinet;
-    std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> cabAttachment;
+    juce::ToggleButton cabinet,tight;
+    std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> cabAttachment,tightAttachment;
     float shownIn=0.f,shownOut=0.f;
 };
 juce::AudioProcessorEditor* Processor::createEditor(){return new Editor(*this);}

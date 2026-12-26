@@ -8,7 +8,7 @@ Start with direct **amp-head** captures, not amp+cab captures, for a fair compar
 - [VOX AC-10 Edge Of Breakup (DI) by poingg](https://www.tone3000.com/tones/vox-ac-10-edge-of-breakup-di-1715): warm breakup.
 - [VOX AC-10 Pushed (DI) by poingg](https://www.tone3000.com/tones/vox-ac-10-pushed-di-1716): optional higher gain benchmark.
 
-Use A2-Full when available; save the exact model and documented knob positions locally under `captures/`. These links are references to the original creators, not redistributed assets. The TONE3000 [terms](https://www.tone3000.com/terms) restrict redistribution; check the license of each individual model and keep models, measurements and any derived model weights out of the public repository. Seek the necessary permission before distributing a learned derivative. No capture has yet been obtained, analysed or used to fit v0.1.
+Use A2-Full when available; save the exact model and documented knob positions locally under `captures/`. These links are references to the original creators, not redistributed assets. The TONE3000 [terms](https://www.tone3000.com/terms) restrict redistribution; check the license of each individual model and keep models, measurements and any derived model weights out of the public repository. Seek the necessary permission before distributing a learned derivative. For v0.2, CLEAN, CleanER, Jangle, FatJangle-cleaner and FatJangle informed manual voicing. The independent WaveNet evaluation has not been verified against the upstream renderer. Treat the results as relative digital comparisons. The original reamp calibration and cabinet path are unconfirmed.
 
 ## Setup
 

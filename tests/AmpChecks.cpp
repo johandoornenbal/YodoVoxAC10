@@ -36,6 +36,34 @@ float harmonics(const std::vector<float>& v,double sr,int hz) {
     return static_cast<float>(std::sqrt(sum)/mag(1));
 }
 int main() try {
+    // Compare the dry voicings at equal digital input, independent of output trims.
+    auto probe=[](int preset,float db,int hz) {
+        auto controls=yodo::presets[preset].controls;
+        controls.cabinet=false; controls.reverb=0; controls.output=0;
+        auto v=signal(48000.,yodo::dbGain(db),24000,hz);
+        render(v,48000.,controls);
+        return v;
+    };
+    float previous=0;
+    for(int i=0;i<4;++i) {
+        const float thd=harmonics(probe(i,-24,500),48000.,500);
+        check(thd>previous && thd<.26f,"clean-to-edge progression");
+        previous=thd;
+    }
+    auto growth=[&](int i) {
+        return 20*std::log10(rms(probe(i,-12,500))/rms(probe(i,-36,500)));
+    };
+    check(growth(0)>21 && growth(1)>17 && growth(1)<21 && growth(2)<16,
+          "clean headroom or edge compression changed");
+    auto relative=[&](int i,int hz) {
+        return rms(probe(i,-36,hz))/rms(probe(i,-36,500));
+    };
+    check(relative(1,4000)>4 && relative(1,4000)<6,"chime presence");
+    check(relative(3,80)>1.7f*relative(2,80),"warm edge bass contrast");
+    const float tightTHD=harmonics(probe(5,-24,500),48000.,500);
+    check(tightTHD>.065f && tightTHD<.10f,"tight breakup threshold");
+    check(growth(5)>10 && growth(5)<13,"tight dynamic range");
+    check(relative(5,80)<.30f && relative(5,4000)<2.f,"tight frequency balance");
     yodo::Oversampler os;os.reset();
     std::array<float,80> impulse{};
     for(std::size_t i=0;i<impulse.size();++i)impulse[i]=os.tick(i==0?1.f:0.f,[](float x){return x;});

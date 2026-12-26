@@ -7,8 +7,8 @@
 
 // Offline renderer consumed by compare_capture.py. IEEE float32 LE streams.
 int main(int argc,char** argv) {
-    if(argc!=12) {
-        std::cerr<<"Usage: amp_render input.f32 output.f32 rate input_dB gain bass treble master reverb output_dB cab_0_or_1\n";return 2;
+    if(argc!=12 && argc!=13) {
+        std::cerr<<"Usage: amp_render input.f32 output.f32 rate input_dB gain bass treble master reverb output_dB cab_0_or_1 [tight_0_or_1]\n";return 2;
     }
     try {
         double rate=std::stod(argv[3]);
@@ -17,7 +17,7 @@ int main(int argc,char** argv) {
             float x=std::stof(argv[i]);if(!std::isfinite(x)||x<lo||x>hi)throw std::runtime_error("parameter out of range");return x;
         };
         yodo::Controls c{number(4,-18,18),number(5,0,10),number(6,0,10),number(7,0,10),
-                        number(8,0,10),number(9,0,10),number(10,-24,6),number(11,0,1)>.5f};
+                        number(8,0,10),number(9,0,10),number(10,-24,6),number(11,0,1)>.5f,argc==13 && number(12,0,1)>.5f};
         std::ifstream in(argv[1],std::ios::binary);
         std::ofstream out(argv[2],std::ios::binary|std::ios::trunc);
         if(!in||!out)throw std::runtime_error("cannot open streams");
