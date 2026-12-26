@@ -1,4 +1,4 @@
-# v0.7 clean and edge voicing
+# v0.8 clean and edge voicing
 
 The target is the playing experience of a small British combo; prioritise dynamic clean sounds and the breakup threshold rather than high gain.
 
@@ -39,3 +39,7 @@ The stand-alone checks exercise 44.1/48/88.2/96 kHz, oversampling impulse latenc
 ## Post-amp stage
 
 In the plug-in, WoodenChest follows the amp engine including room, cabinet and output trim. The offline amp renderer remains amp-only for calibration. A 15 ms smoother follows linear Mix and Resonance. The stereo network continues running at zero Mix so bringing it in retains recent reflections. Mono uses identical inputs and averages the wet returns. The dry path adds no latency.
+
+## Tuner
+
+With the editor open and Tuner active, a fixed-size ring stores a copy of the input before trim. The display thread analyses the stronger channel using a normalised periodic difference and parabolic lag interpolation. No tuner data is mixed into the output. The detector is designed for single notes.

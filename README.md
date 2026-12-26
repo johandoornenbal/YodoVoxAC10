@@ -4,15 +4,19 @@ A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime
 
 ![YodoVoxAC10 plug-in editor with Tight edge and Cabinet enabled](docs/images/editor.png)
 
-**Version 0.7 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+**Version 0.8 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
 
-## Playing v0.7
+## Playing v0.8
 
 Start with **Chime** at zero input trim. Pick quietly, then strum hard. If chords break up too early, back off Input or switch to **Glassy clean**. For a leaner attack try **Just breaking**. **Warm edge** feeds more bass into the preamp and uses less Master. Match listening levels with Output before judging the difference.
 
 Try **Tight edge** for a lean low end and a softer upper-mid peak. The preset turns Cabinet on for monitoring. Leave Cabinet on when loading an IR here. Turn it off if a separate plug-in handles the cabinet. The Tight edge switch works with any knob settings.
 
 The new switch defaults off. The five v0.2 tones, existing parameter IDs and 16-sample latency are preserved. Keep a copy of v0.1 for exact recall, especially if you previously boosted Input to compensate for low drive.
+
+## Tune your guitar
+
+Play one string at a time and mute the others. The header shows the nearest note and cents relative to A4 = 440 Hz. Left is flat, right is sharp, and the marker turns teal within three cents. Click **Tuner** to hide it. It starts on when the editor opens and reads the dry input without muting or changing the amp.
 
 ## Choose a cabinet
 

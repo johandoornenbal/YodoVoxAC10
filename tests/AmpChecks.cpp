@@ -1,4 +1,5 @@
 #include "AmpEngine.h"
+#include "GuitarTuner.h"
 #include "WoodenChest.h"
 #include <cmath>
 #include <iostream>
@@ -104,6 +105,31 @@ int main() try {
         });
         check(level>0 && !after?tail>1.e-5f:tail<1.e-6f,"reverb must feed the IR");
         check(after && level>0?rms(audio)>1.e-6f:rms(audio)<1.e-6f,"post-cabinet tail");
+    }
+    for(int sr:{44100,48000,88200,96000,192000}) {
+        yodo::GuitarTuner tuner;
+        tuner.enabled=true;
+        for(double base:{73.416,82.407,110.,146.832,195.998,246.942,329.628,440.,659.255,1318.51}) {
+            for(double cents:{-20.,0.,17.}) {
+                const double hz=base*std::exp2(cents/1200.);
+                auto wave=signal(sr,.12f,sr/8,static_cast<float>(hz));
+                auto harmonic=signal(sr,.08f,sr/8,static_cast<float>(2*hz));
+                for(size_t i=0;i<wave.size();++i) wave[i]+=harmonic[i];
+                tuner.prepare(sr);
+                tuner.capture(wave.data(),nullptr,static_cast<int>(wave.size()));
+                const double measured=tuner.frequency();
+                if(!(std::abs(1200.*std::log2(measured/hz))<5.)) {
+                    std::cerr<<sr<<" Hz: expected "<<hz<<" measured "<<measured<<'\n';
+                    check(false,"tuner pitch");
+                }
+            }
+        }
+        auto zero=signal(sr,0.f,sr/8);
+        tuner.capture(zero.data(),nullptr,sr/8);
+        check(tuner.frequency()==0.,"tuner silence");
+        auto right=signal(sr,.2f,sr/8,110.f);
+        tuner.capture(zero.data(),right.data(),sr/8);
+        check(std::abs(tuner.frequency()-110.)<.2,"right input tuner");
     }
     yodo::Oversampler os;os.reset();
     std::array<float,80> impulse{};

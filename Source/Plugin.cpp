@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "AmpEngine.h"
+#include "GuitarTuner.h"
 #include "CabinetIR.h"
 #include "WoodenChest.h"
 #include <atomic>
@@ -77,6 +78,7 @@ public:
                 values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f,reverbAfter->load()>.5f};
     }
     void prepareToPlay(double rate,int) override {
+        tuner.prepare(rate);
         amp.prepare(rate,controls());
         ir.prepare(rate,getTotalNumOutputChannels());
         chest.prepare(rate,woodMix->load()/100.,woodReso->load()/100.);
@@ -92,6 +94,7 @@ public:
         float peak=0.f;
         for(int ch=0;ch<in;++ch)peak=std::max(peak,buffer.getMagnitude(ch,0,n));
         inputPeak.store(peak,std::memory_order_relaxed);
+        tuner.capture(buffer.getReadPointer(0),in>1?buffer.getReadPointer(1):nullptr,n);
         amp.setControls(controls());
         amp.processWithCabinet(buffer.getArrayOfWritePointers(),out,in,n,
             [this](float** audio,int count,int size,float* mix){ ir.process(audio,count,size,mix); });
@@ -130,6 +133,7 @@ public:
             param->beginChangeGesture();param->setValueNotifyingHost(c.cabinet?1.f:0.f);param->endChangeGesture();
         }
     }
+    yodo::GuitarTuner tuner;
     CabinetIR ir;
     AudioProcessorValueTreeState state;
     std::atomic<float> inputPeak{0},outputPeak{0};
@@ -264,6 +268,18 @@ public:
                 });
         };
         refreshCabinet();
+        addAndMakeVisible(tune);
+        tune.setComponentID("tuner");
+        tune.setClickingTogglesState(true);
+        tune.setColour(juce::TextButton::buttonOnColourId,Colour(teal));
+        tune.setColour(juce::TextButton::textColourOnId,Colour(bg));
+        tune.onClick=[this] {
+            proc.tuner.enabled.store(tune.getToggleState());
+            lastFrame=proc.tuner.position();pitch=0.;idleTicks=0;
+            repaint(240,26,276,60);
+        };
+        tune.setToggleState(true,juce::dontSendNotification);
+        proc.tuner.enabled.store(true);
         setSize(820,628);startTimerHz(30);
     }
     bool isInterestedInFileDrag(const juce::StringArray& files) override {
@@ -272,12 +288,13 @@ public:
     void filesDropped(const juce::StringArray& files,int,int) override {
         if(isInterestedInFileDrag(files)) loadFile(juce::File(files[0]));
     }
-    ~Editor() override { stopTimer();setLookAndFeel(nullptr); }
+    ~Editor() override { stopTimer();proc.tuner.enabled.store(false);setLookAndFeel(nullptr); }
     void resized() override {
         route.setBounds(581,253,93,22);
         source.setBounds(144,297,345,32);
         previousIR.setBounds(497,297,91,32);nextIR.setBounds(594,297,74,32);
         loadIR.setBounds(678,297,100,32);
+        tune.setBounds(248,40,59,25);
         preset.setBounds(535,29,253,34);
         const int left=28, step=109;
         for(std::size_t i=0;i<knobs.size();++i)dials[i].setBounds(left+static_cast<int>(i)*step,133,109,117);
@@ -292,6 +309,7 @@ public:
         g.setColour(Colour(teal));g.fillRoundedRectangle(32,26,4,43,2);
         g.setColour(Colour(pale));g.setFont(juce::FontOptions(32.f,juce::Font::bold));g.drawText("Yodo AC10",46,22,360,40,juce::Justification::centredLeft);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.5f));g.drawText("TEN-WATT BRITISH VOICING",47,62,400,19,juce::Justification::centredLeft);
+        drawTuner(g);
         g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,99,760,185,8);
         g.setColour(Colour(0xff68756a));g.drawRoundedRectangle(30,99,760,185,8,1);
         for(std::size_t i=0;i<knobs.size();++i) {
@@ -317,7 +335,7 @@ public:
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.7",650,348,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  v0.8",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,524,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,524,134,5,2);
     }
@@ -357,7 +375,36 @@ private:
         refreshCabinet();enableCabinet();
         proc.updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     }
+    void drawTuner(juce::Graphics& g) {
+        if(!tune.getToggleState()) return;
+        g.setColour(Colour(0xff121917));g.fillRoundedRectangle(315,26,201,56,7);
+        g.setColour(Colour(muted));g.setFont(juce::FontOptions(11.f));
+        g.drawText("A 440",326,58,50,16,juce::Justification::centredLeft);
+        const double note=pitch>0?69.+12.*std::log2(pitch/440.):0.;
+        const int midi=juce::roundToInt(note),cents=juce::roundToInt((note-midi)*100.);
+        constexpr std::array names{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+        g.setFont(juce::FontOptions(21.f,juce::Font::bold));g.setColour(Colour(pale));
+        g.drawText(pitch>0?String(names[static_cast<size_t>(midi%12)])+String(midi/12-1):String("--"),
+                   325,31,53,25,juce::Justification::centredLeft);
+        const auto colour=Colour(std::abs(cents)<=3?teal:accent);
+        g.setFont(juce::FontOptions(12.f));g.setColour(pitch>0?colour:Colour(muted));
+        g.drawText(pitch>0?(cents>0?String("+"):String())+String(cents)+" cents":String("Play one string"),
+                   378,32,126,18,juce::Justification::centred);
+        for(int i=-5;i<=5;++i) {
+            g.setColour(Colour(i==0?teal:0xff68756a));
+            g.drawVerticalLine(441+i*11,i==0?52.f:56.f,68.f);
+        }
+        if(pitch>0) {g.setColour(colour);g.fillRoundedRectangle(439.f+1.1f*cents,51.f,5.f,20.f,2.f);}
+    }
     void timerCallback() override {
+        if(tune.getToggleState()) {
+            const auto frame=proc.tuner.position();
+            if(frame!=lastFrame) {
+                lastFrame=frame;idleTicks=0;
+                pitch=proc.tuner.frequency();
+            } else if(++idleTicks>=6) pitch=0.;
+            repaint(315,26,201,56);
+        }
         shownIn=std::max(proc.inputPeak.exchange(0.f),shownIn*.84f);
         shownOut=std::max(proc.outputPeak.exchange(0.f),shownOut*.84f);
         refreshCabinet();
@@ -388,6 +435,9 @@ private:
     juce::TextButton loadIR{"Load IR..."};
     juce::String lastIR;
     std::unique_ptr<juce::FileChooser> chooser;
+    juce::TextButton tune{"Tuner"};
+    unsigned lastFrame=0,idleTicks=0;
+    double pitch=0.;
     juce::ComboBox preset;
     juce::TextButton route{"Before cab"};
     std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> routeAttachment;

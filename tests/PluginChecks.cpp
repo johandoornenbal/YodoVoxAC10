@@ -82,7 +82,15 @@ int main(int argc,char** argv) {
     auto* prev=dynamic_cast<juce::TextButton*>(editor->findChildWithID("previousIR"));
     auto* next=dynamic_cast<juce::TextButton*>(editor->findChildWithID("nextIR"));
     REQUIRE(prev && next && !prev->isEnabled() && !next->isEnabled());
+    auto* tuner=dynamic_cast<juce::TextButton*>(editor->findChildWithID("tuner"));
+    REQUIRE(tuner && tuner->getToggleState());
     const auto builtIn=render(48000);
+    tuner->setToggleState(false,juce::sendNotificationSync);
+    const auto disabled=render(48000);
+    REQUIRE(!tuner->getToggleState() && p->getLatencySamples()==16);
+    for(int ch=0;ch<2;++ch)
+        REQUIRE(std::equal(disabled.getReadPointer(ch),disabled.getReadPointer(ch)+1024,builtIn.getReadPointer(ch)));
+    tuner->setToggleState(true,juce::sendNotificationSync);
     juce::TemporaryFile impulse(juce::File::getCurrentWorkingDirectory().getChildFile("probe.wav"));
     {
         juce::FileOutputStream stream(impulse.getFile());
