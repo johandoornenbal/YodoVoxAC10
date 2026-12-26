@@ -4,9 +4,9 @@ A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime
 
 ![YodoVoxAC10 plug-in editor with Tight edge and Cabinet enabled](docs/images/editor.png)
 
-**Version 0.5 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+**Version 0.6 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
 
-## Playing v0.5
+## Playing v0.6
 
 Start with **Chime** at zero input trim. Pick quietly, then strum hard. If chords break up too early, back off Input or switch to **Glassy clean**. For a leaner attack try **Just breaking**. **Warm edge** feeds more bass into the preamp and uses less Master. Match listening levels with Output before judging the difference.
 
@@ -16,8 +16,10 @@ The new switch defaults off. The five v0.2 tones, existing parameter IDs and 16-
 
 ## Choose a cabinet
 
-**Built-in cabinet** is the default and keeps the v0.4 sound. Click **Load IR...** or drag one mono or stereo WAV, AIFF or FLAC file onto the editor. Loading a valid impulse response turns Cabinet on. The IR replaces the built-in filter before reverb and WoodenChest. Lower Output before comparing files because their levels can differ.
+**Built-in cabinet** remains the default. Click **Load IR...** or drag one mono or stereo WAV, AIFF or FLAC file onto the editor. Loading a valid impulse response turns Cabinet on. The amp reverb now feeds the selected cabinet. WoodenChest stays after the cabinet and output trim. Lower Output before comparing files because their levels can differ.
 
+- Load one IR, then click **Previous** or **Next** to audition the other compatible files in that folder. The buttons follow natural filename order (2 before 10), wrap at both ends and skip invalid files. Subfolders are excluded.
+- Your session stores the original file path for browsing alongside the embedded audio. If the folder moves or you reopen a v0.5 session, use **Load IR...** once to reconnect browsing. The embedded sound still works.
 - Use the **Cabinet IR** menu to switch between the built-in cabinet and the last loaded file. Loading another file replaces that slot. Changing amp presets keeps your selection.
 - Untick **Cabinet** to bypass both choices. Use this when running a separate cabinet plug-in.
 - Each instance saves the IR audio and selection in your DAW project. You can move the source file after saving. Only share sessions containing IRs you have permission to share.
@@ -51,7 +53,7 @@ Use a mono guitar DI or a stereo recorded signal. Set the interface to instrumen
 | Gain | Low end emphasizes clean chime; middle opens into breakup. |
 | Bass / Treble | Broad frequency shaping before the nonlinear stages. |
 | Master | Drives the power-stage approximation; unlike Output, it changes the sound. |
-| Reverb | Post-cabinet room ambience, off at zero. |
+| Reverb | Pre-cabinet room ambience, off at zero. |
 | Output | Independent post-amp level; turn down if OUT reaches 0 dBFS. |
 | Tight edge | Tightens bass before breakup and reduces asymmetric distortion. |
 | Cabinet | Enable or bypass the selected built-in cabinet or IR. |

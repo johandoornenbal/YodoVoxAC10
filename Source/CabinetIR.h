@@ -6,7 +6,7 @@ class CabinetIR {
     using Convolution=juce::dsp::Convolution;
     juce::CriticalSection settings;
     juce::MemoryBlock bytes;
-    juce::String name;
+    juce::String name,sourcePath;
     bool selected=false;
     double rate=0;
     int channels=2;
@@ -56,34 +56,63 @@ class CabinetIR {
 public:
     bool load(const juce::File& file) {
         juce::MemoryBlock data;
-        return file.getSize()>0 && file.getSize()<=8*1024*1024 && file.loadFileAsData(data)
-            && data.getSize()>0 && install(std::move(data),file.getFileName(),true);
+        if(file.getSize()<=0 || file.getSize()>8*1024*1024 || !file.loadFileAsData(data) || !data.getSize()) return false;
+        const juce::ScopedLock lock(settings);
+        if(!install(std::move(data),file.getFileName(),true)) return false;
+        sourcePath=file.getFullPathName();
+        return true;
+    }
+    bool stepFile(int direction) {
+        juce::String path;
+        { const juce::ScopedLock lock(settings); path=sourcePath; }
+        if(!juce::File::isAbsolutePath(path)) return false;
+        const juce::File anchor(path);
+        auto files=anchor.getParentDirectory().findChildFiles(
+            juce::File::findFiles|juce::File::ignoreHiddenFiles,false,"*");
+        files.removeIf([](const juce::File& f){return !f.hasFileExtension("wav;aif;aiff;flac");});
+        if(files.isEmpty()) return false;
+        auto less=[](const juce::File& a,const juce::File& b) {
+            const auto x=a.getFileName(),y=b.getFileName();
+            const auto order=x.compareNatural(y);
+            return order==0 ? x<y : order<0;
+        };
+        std::sort(files.begin(),files.end(),less);
+        int index=static_cast<int>(std::lower_bound(files.begin(),files.end(),anchor,less)-files.begin());
+        if(direction>0 && (index==files.size() || files[index]!=anchor)) --index;
+        for(int i=0;i<files.size();++i) {
+            index=(index+direction+files.size())%files.size();
+            if(files[index]!=anchor && load(files[index])) return true;
+        }
+        return false;
     }
     void select(bool use) {
         const juce::ScopedLock lock(settings);
         const juce::SpinLock::ScopedLockType guard(exchange);
         selected=enabled=use && bytes.getSize()>0;
     }
-    juce::String status(bool& use) {
+    juce::String status(bool& use,bool& canBrowse) {
         const juce::ScopedLock lock(settings);
-        use=selected; return name;
+        use=selected; canBrowse=sourcePath.isNotEmpty(); return name;
     }
     void save(juce::ValueTree& tree) {
         const juce::ScopedLock lock(settings);
         if(bytes.getSize()) {
             tree.setProperty("irAudio",bytes.toBase64Encoding(),nullptr);
+            tree.setProperty("irPath",sourcePath,nullptr);
             tree.setProperty("irName",name,nullptr);
             tree.setProperty("irSelected",selected,nullptr);
         }
     }
     void restore(const juce::ValueTree& tree) {
         juce::MemoryBlock data;
+        const juce::ScopedLock lock(settings);
         const auto encoded=tree["irAudio"].toString();
         if(encoded.isEmpty() || encoded.length()>12000000 ||
            encoded.upToFirstOccurrenceOf(".",false,false).getLargeIntValue()<1 ||
            encoded.upToFirstOccurrenceOf(".",false,false).getLargeIntValue()>8388608 ||
            !data.fromBase64Encoding(encoded) || !install(std::move(data),tree["irName"].toString(),bool(tree["irSelected"])))
             install({}, {},false);
+        sourcePath=bytes.getSize()?tree["irPath"].toString():juce::String{};
     }
     void prepare(double sr,int count) {
         const juce::ScopedLock lock(settings);

@@ -85,6 +85,25 @@ int main() try {
             check(std::all_of(dry.begin(),dry.end(),[](float v){return std::isfinite(v);}),"mono room switch");
         }
     }
+    // A cabinet that mutes after the initial impulse must also mute the room tail.
+    for(float level:{0.f,10.f}) {
+        yodo::AmpEngine engine;
+        yodo::Controls controls;
+        controls.reverb=level;controls.cabinet=true;
+        engine.prepare(48000.,controls);
+        std::vector<float> audio(24000,0.f);audio[0]=.8f;
+        float* channels[]={audio.data()};
+        int pos=0;float tail=0;
+        engine.processWithCabinet(channels,1,1,24000,[&](float** x,int,int n,float* mix){
+            for(int i=0;i<n;++i,++pos) {
+                mix[i]=1.f;
+                if(pos>8000) tail=std::max(tail,std::abs(x[0][i]));
+                if(pos>=1024) x[0][i]=0.f;
+            }
+        });
+        check(level>0?tail>1.e-5f:tail<1.e-6f,"reverb must feed the IR");
+        check(rms(audio)<1.e-6f,"room leaked past muted cabinet");
+    }
     yodo::Oversampler os;os.reset();
     std::array<float,80> impulse{};
     for(std::size_t i=0;i<impulse.size();++i)impulse[i]=os.tick(i==0?1.f:0.f,[](float x){return x;});

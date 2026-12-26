@@ -66,6 +66,9 @@ int main(int argc,char** argv) {
         p->releaseResources();
         return audio;
     };
+    auto* prev=dynamic_cast<juce::TextButton*>(editor->findChildWithID("previousIR"));
+    auto* next=dynamic_cast<juce::TextButton*>(editor->findChildWithID("nextIR"));
+    REQUIRE(prev && next && !prev->isEnabled() && !next->isEnabled());
     const auto builtIn=render(48000);
     juce::TemporaryFile impulse(juce::File::getCurrentWorkingDirectory().getChildFile("probe.wav"));
     {
@@ -80,11 +83,25 @@ int main(int argc,char** argv) {
             stream.writeShort(i==128?16384:0);
         }
     }
-    drop->filesDropped({impulse.getFile().getFullPathName()},0,0);
+    const auto folder=juce::File::getCurrentWorkingDirectory().getNonexistentChildFile("ir-test","",false);
+    REQUIRE(folder.createDirectory().wasOk());
+    for(auto filename:{"IR 1.wav","IR 2.WAV","IR 10.wav"})
+        REQUIRE(impulse.getFile().copyFileTo(folder.getChildFile(filename)));
+    REQUIRE(folder.getChildFile("IR 3.wav").replaceWithText("invalid"));
+    drop->filesDropped({folder.getChildFile("IR 1.wav").getFullPathName()},0,0);
+    REQUIRE(prev->isEnabled() && next->isEnabled());
+    next->onClick();REQUIRE(source->getText()=="IR 2.WAV");
+    next->onClick();REQUIRE(source->getText()=="IR 10.wav");
+    next->onClick();REQUIRE(source->getText()=="IR 1.wav");
+    prev->onClick();REQUIRE(source->getText()=="IR 10.wav");
     REQUIRE(source->getSelectedId()==2);
     juce::MemoryBlock saved;
     p->getStateInformation(saved);
-    REQUIRE(impulse.getFile().deleteFile());
+    next->onClick();
+    p->setStateInformation(saved.getData(),static_cast<int>(saved.getSize()));
+    prev->onClick();REQUIRE(source->getText()=="IR 2.WAV");
+    next->onClick();REQUIRE(source->getText()=="IR 10.wav");
+    REQUIRE(folder.deleteRecursively());
     const auto custom=render(48000);
     REQUIRE(custom.getMagnitude(0,0,64)<1.e-6f && custom.getMagnitude(0,64,64)>.001f);
     REQUIRE(custom.getMagnitude(1,0,128)<1.e-6f && custom.getMagnitude(1,128,128)>.001f);

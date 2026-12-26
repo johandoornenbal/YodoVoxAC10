@@ -109,7 +109,7 @@ public:
             if(xml->hasTagName(state.state.getType())) {
                 auto tree=juce::ValueTree::fromXml(*xml);
                 ir.restore(tree);
-                for(auto key:{"irAudio","irName","irSelected"}) tree.removeProperty(key,nullptr);
+                for(auto key:{"irAudio","irName","irSelected","irPath"}) tree.removeProperty(key,nullptr);
                 state.replaceState(tree);
             }
     }
@@ -236,6 +236,10 @@ public:
         }
         addAndMakeVisible(source);
         addAndMakeVisible(loadIR);
+        addAndMakeVisible(previousIR);addAndMakeVisible(nextIR);
+        previousIR.setComponentID("previousIR");nextIR.setComponentID("nextIR");
+        previousIR.onClick=[this]{browse(-1);};
+        nextIR.onClick=[this]{browse(1);};
         source.setComponentID("cabSource");
         source.onChange=[this] {
             proc.ir.select(source.getSelectedId()==2);
@@ -260,7 +264,9 @@ public:
     }
     ~Editor() override { stopTimer();setLookAndFeel(nullptr); }
     void resized() override {
-        source.setBounds(168,279,466,32);loadIR.setBounds(646,279,132,32);
+        source.setBounds(144,279,345,32);
+        previousIR.setBounds(497,279,91,32);nextIR.setBounds(594,279,74,32);
+        loadIR.setBounds(678,279,100,32);
         preset.setBounds(535,29,253,34);
         const int left=28, step=109;
         for(std::size_t i=0;i<knobs.size();++i)dials[i].setBounds(left+static_cast<int>(i)*step,133,109,117);
@@ -300,7 +306,7 @@ public:
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.5",650,348,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  v0.6",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,524,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,524,134,5,2);
     }
@@ -311,8 +317,10 @@ private:
         }
     }
     void refreshCabinet() {
-        bool use=false;
-        const auto label=proc.ir.status(use);
+        bool use=false,canBrowse=false;
+        const auto label=proc.ir.status(use,canBrowse);
+        previousIR.setEnabled(canBrowse);nextIR.setEnabled(canBrowse);
+        source.setTooltip(label);
         if(label!=lastIR || source.getNumItems()==0) {
             lastIR=label;
             source.clear(juce::dontSendNotification);
@@ -321,12 +329,20 @@ private:
         }
         source.setSelectedId(use?2:1,juce::dontSendNotification);
     }
+    void browse(int direction) {
+        if(proc.ir.stepFile(direction)) { cabinetChanged(); return; }
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,"No other cabinet found",
+            "Use Load IR to choose a file in a folder with more compatible impulses. Your current cabinet is unchanged.");
+    }
     void loadFile(const juce::File& file) {
         if(!proc.ir.load(file)) {
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Cannot load cabinet",
                 "Choose a non-silent mono or stereo WAV, AIFF or FLAC up to 2 seconds and 8 MB. Your current cabinet is unchanged.");
             return;
         }
+        cabinetChanged();
+    }
+    void cabinetChanged() {
         refreshCabinet();enableCabinet();
         proc.updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
     }
@@ -357,6 +373,7 @@ private:
     std::array<juce::Slider,3> wood;
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,3> woodAttachments;
     juce::ComboBox source;
+    juce::TextButton previousIR{"Previous"},nextIR{"Next"};
     juce::TextButton loadIR{"Load IR..."};
     juce::String lastIR;
     std::unique_ptr<juce::FileChooser> chooser;

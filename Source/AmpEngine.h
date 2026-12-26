@@ -185,11 +185,11 @@ public:
             return .36f*(clean+edge*(pushed-clean))*(1.f-tight)+.48f*direct*tight;
         });
     }
-    float finish(float y,float cab,float verb,float ir,float mix) noexcept {
+    float ambience(float y,float verb) noexcept { return y+verb*room.tick(y); }
+    float finish(float y,float cab,float ir,float mix) noexcept {
         float c=cabLP2.tick(cabLP.tick(cabChime.tick(cabBody.tick(cabHP.high(y)))));
         if(mix>0.f) c+=mix*(ir-c);
-        float z=y+cab*(c-y);
-        return z + verb*room.tick(z);
+        return y+cab*(c-y);
     }
 };
 
@@ -228,18 +228,19 @@ public:
             const int size=std::min(capacity,n-offset);
             for(int i=0;i<size;++i) {
                 const float in=input.tick(),g=gain.tick(),b=bass.tick(),t=treble.tick(),
-                            m=master.tick(),tight=tightMode.tick();
+                            m=master.tick(),tight=tightMode.tick(),v=reverb.tick();
                 for(int ch=0;ch<outChannels;++ch) {
                     const float x=std::clamp(finite(outputs[ch%inChannels][offset+i])*in,-16.f,16.f);
-                    wetChannels[ch][i]=dry[ch][i]=channel[static_cast<size_t>(ch)].tick(x,g,b,t,m,tight);
+                    auto& stage=channel[static_cast<size_t>(ch)];
+                    wetChannels[ch][i]=dry[ch][i]=stage.ambience(stage.tick(x,g,b,t,m,tight),v);
                 }
             }
             cabinet(wetChannels,outChannels,size,mix);
             for(int i=0;i<size;++i) {
-                const float v=reverb.tick(),o=output.tick(),c=cab.tick();
+                const float o=output.tick(),c=cab.tick();
                 for(int ch=0;ch<outChannels;++ch)
                     outputs[ch][offset+i]=channel[static_cast<size_t>(ch)].finish(
-                        dry[ch][i],c,v,wetChannels[ch][i],mix[i])*o;
+                        dry[ch][i],c,wetChannels[ch][i],mix[i])*o;
             }
         }
     }
