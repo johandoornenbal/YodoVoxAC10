@@ -4,15 +4,24 @@ A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime
 
 ![YodoVoxAC10 plug-in editor with Tight edge and Cabinet enabled](docs/images/editor.png)
 
-**Version 0.4 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+**Version 0.5 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
 
-## Playing v0.4
+## Playing v0.5
 
 Start with **Chime** at zero input trim. Pick quietly, then strum hard. If chords break up too early, back off Input or switch to **Glassy clean**. For a leaner attack try **Just breaking**. **Warm edge** feeds more bass into the preamp and uses less Master. Match listening levels with Output before judging the difference.
 
-Try **Tight edge** for a lean low end and a softer upper-mid peak. The preset turns Cabinet on for monitoring. Switch Cabinet off when feeding an external speaker IR. The Tight edge switch works with any knob settings.
+Try **Tight edge** for a lean low end and a softer upper-mid peak. The preset turns Cabinet on for monitoring. Leave Cabinet on when loading an IR here. Turn it off if a separate plug-in handles the cabinet. The Tight edge switch works with any knob settings.
 
 The new switch defaults off. The five v0.2 tones, existing parameter IDs and 16-sample latency are preserved. Keep a copy of v0.1 for exact recall, especially if you previously boosted Input to compensate for low drive.
+
+## Choose a cabinet
+
+**Built-in cabinet** is the default and keeps the v0.4 sound. Click **Load IR...** or drag one mono or stereo WAV, AIFF or FLAC file onto the editor. Loading a valid impulse response turns Cabinet on. The IR replaces the built-in filter before reverb and WoodenChest. Lower Output before comparing files because their levels can differ.
+
+- Use the **Cabinet IR** menu to switch between the built-in cabinet and the last loaded file. Loading another file replaces that slot. Changing amp presets keeps your selection.
+- Untick **Cabinet** to bypass both choices. Use this when running a separate cabinet plug-in.
+- Each instance saves the IR audio and selection in your DAW project. You can move the source file after saving. Only share sessions containing IRs you have permission to share.
+- Use non-silent files up to 2 seconds and 8 MiB, from 8 to 384 kHz. Files are automatically resampled and energy-normalised. Leading silence is preserved. An invalid file leaves the current cabinet in place.
 
 ## WoodenChest after the amp
 
@@ -45,11 +54,11 @@ Use a mono guitar DI or a stereo recorded signal. Set the interface to instrumen
 | Reverb | Post-cabinet room ambience, off at zero. |
 | Output | Independent post-amp level; turn down if OUT reaches 0 dBFS. |
 | Tight edge | Tightens bass before breakup and reduces asymmetric distortion. |
-| Cabinet | Bypass the synthesized speaker contour for external IRs/cab simulation. |
+| Cabinet | Enable or bypass the selected built-in cabinet or IR. |
 
 The six factory tones are actions in the drop-down, from **Glassy clean** and **Chime** through **Just breaking**, **Warm edge**, **British crunch** and **Tight edge**. They update the amp controls and are automatable. Custom knob positions are remembered in the DAW project. Double-click a knob to reset it, or type the value in its box.
 
-Input meter shows the incoming signal before Input trim; output meter shows the final signal. Let your loudest strums remain comfortably below 0 dBFS on both meters. The amp stage uses fixed 4× oversampling with 16 samples of reported latency (about 0.33 ms at 48 kHz), not including interface/DAW buffering. Cabinet ON uses a synthesized filter, not an actual speaker IR. Reverb is an original simple digital room.
+Input meter shows the incoming signal before Input trim; output meter shows the final signal. Let your loudest strums remain comfortably below 0 dBFS on both meters. The amp stage uses fixed 4× oversampling with 16 samples of reported latency (about 0.33 ms at 48 kHz), not including interface/DAW buffering. Cabinet ON uses the selected cabinet. Reverb is an original simple digital room.
 
 ## Build, sign and install (Apple Silicon)
 

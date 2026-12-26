@@ -163,14 +163,14 @@ public:
         cabLP.lowpass(5100.f,.84f,sr);cabLP2.lowpass(6500.f,.71f,sr);
         room.prepare(sr,ch);
     }
-    float tick(float in,float gain,float bass,float treble,float master,float cab,float verb,float tight) noexcept {
+    float tick(float in,float gain,float bass,float treble,float master,float tight) noexcept {
         // Crossfade fixed filters so moving Gain never retunes a live biquad.
         const float edge=std::clamp((gain-6.f)/11.f,0.f,1.f);
         const float bias=(.14f+.26f*edge)*(1.f-tight)+.035f*tight;
         const float offset=.10f*(1.f-tight);
         const float zero=tight==0.f ? .099667995f : std::tanh(offset);
         const float rest=std::tanh(bias);
-        const float y=os.tick(in,[&](float x) {
+        return os.tick(in,[&](float x) {
             x=inputHP.high(x);
             const float filtered=tightHP.tick(x);
             x+=tight*(.96f*filtered-x);
@@ -184,7 +184,10 @@ public:
             const float direct=stage+.96f*air.high(stage);
             return .36f*(clean+edge*(pushed-clean))*(1.f-tight)+.48f*direct*tight;
         });
+    }
+    float finish(float y,float cab,float verb,float ir,float mix) noexcept {
         float c=cabLP2.tick(cabLP.tick(cabChime.tick(cabBody.tick(cabHP.high(y)))));
+        if(mix>0.f) c+=mix*(ir-c);
         float z=y+cab*(c-y);
         return z + verb*room.tick(z);
     }
@@ -216,15 +219,33 @@ public:
         master.target=power(c.master);reverb.target=wet(c.reverb);output.target=dbGain(c.output);cab.target=c.cabinet?1.f:0.f;tightMode.target=c.tight?1.f:0.f;
     }
     // Process mono, stereo or mono -> stereo without allocation, locking or file access.
-    void process(float* const* outputs,int outChannels,int inChannels,int n) noexcept {
-        for(int i=0;i<n;++i) {
-            float in=input.tick(),g=gain.tick(),b=bass.tick(),t=treble.tick(),m=master.tick(),
-                  wetMix=reverb.tick(),o=output.tick(),c=cab.tick(),tight=tightMode.tick();
-            const float l=std::clamp(finite(outputs[0][i])*in,-16.f,16.f);
-            const float r=inChannels>1?std::clamp(finite(outputs[1][i])*in,-16.f,16.f):l;
-            outputs[0][i]=channel[0].tick(l,g,b,t,m,c,wetMix,tight)*o;
-            if(outChannels>1)outputs[1][i]=channel[1].tick(r,g,b,t,m,c,wetMix,tight)*o;
+    template<class Cabinet>
+    void processWithCabinet(float* const* outputs,int outChannels,int inChannels,int n,Cabinet&& cabinet) noexcept {
+        constexpr int capacity=256;
+        float dry[2][capacity],wetL[capacity],wetR[capacity],mix[capacity];
+        float* wetChannels[]={wetL,wetR};
+        for(int offset=0;offset<n;offset+=capacity) {
+            const int size=std::min(capacity,n-offset);
+            for(int i=0;i<size;++i) {
+                const float in=input.tick(),g=gain.tick(),b=bass.tick(),t=treble.tick(),
+                            m=master.tick(),tight=tightMode.tick();
+                for(int ch=0;ch<outChannels;++ch) {
+                    const float x=std::clamp(finite(outputs[ch%inChannels][offset+i])*in,-16.f,16.f);
+                    wetChannels[ch][i]=dry[ch][i]=channel[static_cast<size_t>(ch)].tick(x,g,b,t,m,tight);
+                }
+            }
+            cabinet(wetChannels,outChannels,size,mix);
+            for(int i=0;i<size;++i) {
+                const float v=reverb.tick(),o=output.tick(),c=cab.tick();
+                for(int ch=0;ch<outChannels;++ch)
+                    outputs[ch][offset+i]=channel[static_cast<size_t>(ch)].finish(
+                        dry[ch][i],c,v,wetChannels[ch][i],mix[i])*o;
+            }
         }
+    }
+    void process(float* const* outputs,int outChannels,int inChannels,int n) noexcept {
+        processWithCabinet(outputs,outChannels,inChannels,n,
+            [](float**,int,int size,float* mix){std::fill_n(mix,size,0.f);});
     }
 };
 } // namespace yodo

@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "AmpEngine.h"
+#include "CabinetIR.h"
 #include "WoodenChest.h"
 #include <atomic>
 #include <array>
@@ -75,6 +76,7 @@ public:
     }
     void prepareToPlay(double rate,int) override {
         amp.prepare(rate,controls());
+        ir.prepare(rate,getTotalNumOutputChannels());
         chest.prepare(rate,woodMix->load()/100.,woodReso->load()/100.);
         inputPeak.store(0);outputPeak.store(0);
     }
@@ -89,7 +91,8 @@ public:
         for(int ch=0;ch<in;++ch)peak=std::max(peak,buffer.getMagnitude(ch,0,n));
         inputPeak.store(peak,std::memory_order_relaxed);
         amp.setControls(controls());
-        amp.process(buffer.getArrayOfWritePointers(),out,in,n);
+        amp.processWithCabinet(buffer.getArrayOfWritePointers(),out,in,n,
+            [this](float** audio,int count,int size,float* mix){ ir.process(audio,count,size,mix); });
         chest.process(buffer.getWritePointer(0),out>1?buffer.getWritePointer(1):nullptr,n,
                       static_cast<int>(woodSelect->load()),woodMix->load()/100.,woodReso->load()/100.);
         peak=0.f;
@@ -97,11 +100,18 @@ public:
         outputPeak.store(peak,std::memory_order_relaxed);
     }
     void getStateInformation(juce::MemoryBlock& b) override {
-        if(auto xml=state.copyState().createXml())copyXmlToBinary(*xml,b);
+        auto tree=state.copyState();
+        ir.save(tree);
+        if(auto xml=tree.createXml())copyXmlToBinary(*xml,b);
     }
     void setStateInformation(const void* data,int size) override {
         if(auto xml=getXmlFromBinary(data,size))
-            if(xml->hasTagName(state.state.getType()))state.replaceState(juce::ValueTree::fromXml(*xml));
+            if(xml->hasTagName(state.state.getType())) {
+                auto tree=juce::ValueTree::fromXml(*xml);
+                ir.restore(tree);
+                for(auto key:{"irAudio","irName","irSelected"}) tree.removeProperty(key,nullptr);
+                state.replaceState(tree);
+            }
     }
     void applyPreset(const yodo::Preset& p) {
         const auto& c=p.controls;
@@ -118,6 +128,7 @@ public:
             param->beginChangeGesture();param->setValueNotifyingHost(c.cabinet?1.f:0.f);param->endChangeGesture();
         }
     }
+    CabinetIR ir;
     AudioProcessorValueTreeState state;
     std::atomic<float> inputPeak{0},outputPeak{0};
 private:
@@ -179,7 +190,7 @@ public:
     }
 };
 
-class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
+class Editor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer {
 public:
     explicit Editor(Processor& p):AudioProcessorEditor(p),proc(p) {
         setLookAndFeel(&look);
@@ -223,21 +234,44 @@ public:
             addAndMakeVisible(dial);
             woodAttachments[i]=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.state,ids[i],dial);
         }
-        setSize(820,554);startTimerHz(30);
+        addAndMakeVisible(source);
+        addAndMakeVisible(loadIR);
+        source.setComponentID("cabSource");
+        source.onChange=[this] {
+            proc.ir.select(source.getSelectedId()==2);
+            enableCabinet();
+            proc.updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+        };
+        loadIR.onClick=[this] {
+            chooser=std::make_unique<juce::FileChooser>("Choose a cabinet impulse response",juce::File{},"*.wav;*.aif;*.aiff;*.flac");
+            chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,
+                [safe=juce::Component::SafePointer<Editor>(this)](const juce::FileChooser& dialog) {
+                    if(safe && dialog.getResult()!=juce::File{}) safe->loadFile(dialog.getResult());
+                });
+        };
+        refreshCabinet();
+        setSize(820,610);startTimerHz(30);
+    }
+    bool isInterestedInFileDrag(const juce::StringArray& files) override {
+        return files.size()==1 && juce::File(files[0]).hasFileExtension("wav;aif;aiff;flac");
+    }
+    void filesDropped(const juce::StringArray& files,int,int) override {
+        if(isInterestedInFileDrag(files)) loadFile(juce::File(files[0]));
     }
     ~Editor() override { stopTimer();setLookAndFeel(nullptr); }
     void resized() override {
+        source.setBounds(168,279,466,32);loadIR.setBounds(646,279,132,32);
         preset.setBounds(535,29,253,34);
         const int left=28, step=109;
         for(std::size_t i=0;i<knobs.size();++i)dials[i].setBounds(left+static_cast<int>(i)*step,133,109,117);
-        for(size_t i=0;i<wood.size();++i) wood[i].setBounds(412+static_cast<int>(i)*124,404,120,105);
-        tight.setBounds(644,274,144,26);
-        cabinet.setBounds(644,300,144,26);
+        for(size_t i=0;i<wood.size();++i) wood[i].setBounds(412+static_cast<int>(i)*124,460,120,105);
+        tight.setBounds(644,330,144,26);
+        cabinet.setBounds(644,356,144,26);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(Colour(bg));
-        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,525,12);
-        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,521,11);
+        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,581,12);
+        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,577,11);
         g.setColour(Colour(teal));g.fillRoundedRectangle(32,26,4,43,2);
         g.setColour(Colour(pale));g.setFont(juce::FontOptions(32.f,juce::Font::bold));g.drawText("Yodo AC10",46,22,360,40,juce::Justification::centredLeft);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.5f));g.drawText("TEN-WATT BRITISH VOICING",47,62,400,19,juce::Justification::centredLeft);
@@ -247,6 +281,9 @@ public:
             g.setColour(Colour(i==1?accent:pale));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
             g.drawText(knobs[i].name,28+static_cast<int>(i)*109,111,109,20,juce::Justification::centred);
         }
+        g.setColour(Colour(teal));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
+        g.drawText("CABINET IR",48,279,115,32,juce::Justification::centredLeft);
+        g.addTransform(juce::AffineTransform::translation(0.f,56.f));
         g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,376,760,140,8);
         g.setColour(Colour(teal));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
         g.drawText("02   /   AIRWINDOWS",49,398,320,22,juce::Justification::centredLeft);
@@ -263,15 +300,41 @@ public:
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.4",650,348,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  v0.5",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,524,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,524,134,5,2);
     }
 private:
+    void enableCabinet() {
+        if(auto* param=proc.state.getParameter("cabinet");param && param->getValue()<.5f) {
+            param->beginChangeGesture();param->setValueNotifyingHost(1.f);param->endChangeGesture();
+        }
+    }
+    void refreshCabinet() {
+        bool use=false;
+        const auto label=proc.ir.status(use);
+        if(label!=lastIR || source.getNumItems()==0) {
+            lastIR=label;
+            source.clear(juce::dontSendNotification);
+            source.addItem("Built-in cabinet",1);
+            if(label.isNotEmpty()) source.addItem(label,2);
+        }
+        source.setSelectedId(use?2:1,juce::dontSendNotification);
+    }
+    void loadFile(const juce::File& file) {
+        if(!proc.ir.load(file)) {
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Cannot load cabinet",
+                "Choose a non-silent mono or stereo WAV, AIFF or FLAC up to 2 seconds and 8 MB. Your current cabinet is unchanged.");
+            return;
+        }
+        refreshCabinet();enableCabinet();
+        proc.updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+    }
     void timerCallback() override {
         shownIn=std::max(proc.inputPeak.exchange(0.f),shownIn*.84f);
         shownOut=std::max(proc.outputPeak.exchange(0.f),shownOut*.84f);
-        repaint(30,278,580,89);
+        refreshCabinet();
+        repaint(30,334,580,89);
     }
     static void meter(juce::Graphics& g,int x,int y,const char* name,float peak) {
         constexpr int width=454;
@@ -293,6 +356,10 @@ private:
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,7> dialAttachments;
     std::array<juce::Slider,3> wood;
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,3> woodAttachments;
+    juce::ComboBox source;
+    juce::TextButton loadIR{"Load IR..."};
+    juce::String lastIR;
+    std::unique_ptr<juce::FileChooser> chooser;
     juce::ComboBox preset;
     juce::ToggleButton cabinet,tight;
     std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> cabAttachment,tightAttachment;

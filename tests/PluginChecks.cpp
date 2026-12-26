@@ -41,7 +41,7 @@ int main(int argc,char** argv) {
     }
     // Editor creation and destruction on the JUCE message thread.
     auto editor=std::unique_ptr<juce::AudioProcessorEditor>(p->createEditor());
-    REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==554);
+    REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==610);
     REQUIRE(editor->getNumChildComponents()>=9);
     if(argc==2) {
         auto* menu=editor->findChildWithID("preset");
@@ -52,5 +52,49 @@ int main(int argc,char** argv) {
         REQUIRE(stream.openedOk() && stream.setPosition(0) && stream.truncate().wasOk());
         REQUIRE(juce::PNGImageFormat().writeImageToStream(image,stream));
     }
+    // IR tests
+    // Load a delayed stereo impulse through the same drop target used by the editor.
+    auto* drop=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
+    auto* source=dynamic_cast<juce::ComboBox*>(editor->findChildWithID("cabSource"));
+    REQUIRE(drop && source && source->getSelectedId()==1);
+    auto render=[&](double rate) {
+        p->prepareToPlay(rate,1024);
+        juce::AudioBuffer<float> audio(2,1024);
+        audio.clear();audio.setSample(0,0,.2f);audio.setSample(1,0,.2f);
+        juce::MidiBuffer midi;
+        p->processBlock(audio,midi);
+        p->releaseResources();
+        return audio;
+    };
+    const auto builtIn=render(48000);
+    juce::TemporaryFile impulse(juce::File::getCurrentWorkingDirectory().getChildFile("probe.wav"));
+    {
+        juce::FileOutputStream stream(impulse.getFile());
+        REQUIRE(stream.openedOk());
+        stream.write("RIFF",4);stream.writeInt(36+1024);stream.write("WAVEfmt ",8);
+        stream.writeInt(16);stream.writeShort(1);stream.writeShort(2);
+        stream.writeInt(48000);stream.writeInt(192000);stream.writeShort(4);stream.writeShort(16);
+        stream.write("data",4);stream.writeInt(1024);
+        for(int i=0;i<256;++i) {
+            stream.writeShort(i==64?16384:0);
+            stream.writeShort(i==128?16384:0);
+        }
+    }
+    drop->filesDropped({impulse.getFile().getFullPathName()},0,0);
+    REQUIRE(source->getSelectedId()==2);
+    juce::MemoryBlock saved;
+    p->getStateInformation(saved);
+    REQUIRE(impulse.getFile().deleteFile());
+    const auto custom=render(48000);
+    REQUIRE(custom.getMagnitude(0,0,64)<1.e-6f && custom.getMagnitude(0,64,64)>.001f);
+    REQUIRE(custom.getMagnitude(1,0,128)<1.e-6f && custom.getMagnitude(1,128,128)>.001f);
+    source->setSelectedId(1,juce::sendNotificationSync);
+    const auto original=render(48000);
+    REQUIRE(std::equal(original.getReadPointer(0),original.getReadPointer(0)+1024,builtIn.getReadPointer(0)));
+    p->setStateInformation(saved.getData(),static_cast<int>(saved.getSize()));
+    const auto recalled=render(48000);
+    REQUIRE(std::equal(recalled.getReadPointer(0),recalled.getReadPointer(0)+1024,custom.getReadPointer(0)));
+    REQUIRE(render(96000).getMagnitude(0,100,200)>.001f);
+    p->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
     std::cout<<"Plugin checks passed\n";
 }

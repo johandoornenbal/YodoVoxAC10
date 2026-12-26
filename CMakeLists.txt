@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(YodoVoxAC10 VERSION 0.4.0 LANGUAGES C CXX)
+project(YodoVoxAC10 VERSION 0.5.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -46,7 +46,7 @@ if(YODO_BUILD_PLUGIN)
   target_sources(YodoVoxAC10 PRIVATE Source/Plugin.cpp)
   target_compile_definitions(YodoVoxAC10 PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
-  target_link_libraries(YodoVoxAC10 PRIVATE yodo_amp juce::juce_audio_utils
+  target_link_libraries(YodoVoxAC10 PRIVATE yodo_amp juce::juce_audio_utils juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
   if(BUILD_TESTING)
     add_executable(plugin_checks tests/PluginChecks.cpp)

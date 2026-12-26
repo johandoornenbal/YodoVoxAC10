@@ -1,4 +1,4 @@
-# v0.4 clean and edge voicing
+# v0.5 clean and edge voicing
 
 The target is the playing experience of a small British combo; prioritise dynamic clean sounds and the breakup threshold rather than high gain.
 
@@ -10,7 +10,7 @@ Nine controls are smoothed over an 18 ms time constant, including a cabinet cros
 
 The four-times oversampler is a pair of 65-tap Blackman-windowed sinc FIRs, each delayed 32 oversampled samples. The decimated output has 16 host samples' algorithmic delay. It mitigates aliasing but is not a brick-wall filter. Room and the speaker contour will introduce frequency-dependent phase; no extra fixed latency is reported.
 
-The amplifier approximation is not a circuit solver. The two nonlinear curves, sag, shaping filters, potentiometer tapers and the cab resonances are original estimates. The cab does not reproduce a measured example of any real 10-inch speaker. The remaining planned work is evaluating feel with real DI guitar (not recordings of copyrighted songs), aliasing performance, gain calibration, cabinet IR support and possibly a parameter-conditioned model. NAM fixed-setting models cannot directly change physical knob positions.
+The amplifier approximation is not a circuit solver. The two nonlinear curves, sag, shaping filters, potentiometer tapers and the cab resonances are original estimates. The cab does not reproduce a measured example of any real 10-inch speaker. The remaining planned work is evaluating feel with real DI guitar (not recordings of copyrighted songs), aliasing performance, gain calibration and possibly a parameter-conditioned model. NAM fixed-setting models cannot directly change physical knob positions.
 
 ## Gain and voicing
 
@@ -23,6 +23,12 @@ The envelope follows rectified interstage amplitude with an 18 Hz one-pole filte
 The optional voice blends in a 128 Hz second-order high-pass ahead of saturation. It lowers both stage offsets to favour odd harmonics, adds drive and envelope feedback, and replaces the presence peaks with a broad high shelf. The switch is smoothed and both filter paths run continuously. Cabinet and reverb remain independent.
 
 Use the tight preset with the offline comparison tool and disable Cabinet for a direct amp comparison. The reference was poingg’s AC-10 Edge Of Breakup DI. Input voltage calibration is unknown. The independent WaveNet evaluation is intended for relative comparison only.
+
+## Cabinet impulse responses
+
+The plug-in uses JUCE zero-latency convolution on the oversampled stage’s decimated output, before room and output trim. The built-in filter stays active for a 15 ms crossfade. Replacing an active IR fades through the built-in cabinet. The existing cabinet bypass applies to either choice. The standalone calibration renderer retains the built-in and bypass paths.
+
+The loader prepares a separate engine outside the audio callback. Processing uses fixed chunks of up to 256 samples and a nonblocking swap. The session embeds the original file and selected mode. A project without IR data uses the original cabinet.
 
 ## Validation
 
