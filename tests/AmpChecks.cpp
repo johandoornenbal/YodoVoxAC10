@@ -1,6 +1,6 @@
 #include "AmpEngine.h"
 #include "GuitarTuner.h"
-#include "WoodenChest.h"
+#include "RoomBank.h"
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -37,7 +37,76 @@ float harmonics(const std::vector<float>& v,double sr,int hz) {
     double sum=0;for(int h=2;h<=8;++h)sum+=std::pow(mag(h),2.);
     return static_cast<float>(std::sqrt(sum)/mag(1));
 }
+static void checkRooms() {
+    yodo::RoomBank bank;
+    for(double rate:{44100.,48000.,88200.,96000.,192000.}) {
+        const auto dry=signal(rate,.25f,static_cast<int>(rate*.5),220.f);
+        std::array<std::vector<float>,3> tails;
+        for(int mode=1;mode<4;++mode) {
+            yodo::RoomSettings s;s.selected=mode;
+            auto& params=s.params[mode-1];
+            const int mixIndex=yodo::roomCounts[mode-1]-1;
+            auto l=dry,r=dry;
+            params[mixIndex]=0.f;
+            bank.prepare(rate,s);
+            bank.process(l.data(),r.data(),static_cast<int>(l.size()),s);
+            check(l==dry && r==dry,"Airwindows zero mix must be exact bypass");
+            params[mixIndex]=1.f;
+            const auto renderRoom=[&](int stride,bool mono) {
+                std::vector<float> left(static_cast<size_t>(rate*2),0.f),right(left.size(),0.f);
+                left[0]=.8f;right[0]=.8f;
+                bank.prepare(rate,s);
+                for(size_t i=0;i<left.size();i+=stride)
+                    bank.process(left.data()+i,mono?nullptr:right.data()+i,
+                        static_cast<int>(std::min<size_t>(stride,left.size()-i)),s);
+                check(std::all_of(left.begin(),left.end(),[](float v){return std::isfinite(v)&&std::abs(v)<8.f;}),"Airwindows nonfinite or unstable");
+                if(!mono) {
+                    check(std::all_of(right.begin(),right.end(),[](float v){return std::isfinite(v)&&std::abs(v)<8.f;}),"Airwindows stereo unstable");
+                    check(left!=right,"Airwindows stereo reflections missing");
+                    for(size_t i=0;i<left.size();++i)left[i]=(left[i]+right[i])*.5f;
+                }
+                return left;
+            };
+            auto mono=renderRoom(193,true);
+            auto stereo=renderRoom(257,false);
+            check(mono==stereo,"Airwindows mono fold or block invariance");
+            check(std::any_of(mono.begin()+static_cast<int>(rate*.01),mono.end(),
+                [](float v){return std::abs(v)>1.e-6f;}),"Airwindows tail missing");
+            tails[mode-1]=std::move(mono);
+            // Parameter endpoints and automation at elevated signal level.
+            bank.prepare(rate,s);
+            auto audio=dry,second=dry;
+            for(size_t i=0;i<audio.size();i+=193) {
+                for(int j=0;j<mixIndex;++j)params[j]=((i/193+j)%3)*.5f;
+                bank.process(audio.data()+i,second.data()+i,
+                    static_cast<int>(std::min<size_t>(193,audio.size()-i)),s);
+            }
+            check(std::all_of(audio.begin(),audio.end(),[](float v){return std::isfinite(v)&&std::abs(v)<8.f;}),"Airwindows automation unstable");
+            check(std::all_of(second.begin(),second.end(),[](float v){return std::isfinite(v)&&std::abs(v)<8.f;}),"Airwindows stereo automation unstable");
+        }
+        check(tails[0]!=tails[1] && tails[0]!=tails[2] && tails[1]!=tails[2],"Room algorithms not distinct");
+        // Preserve the original stereo WoodenChest output when selected.
+        yodo::RoomSettings s;s.woodMix=.08;s.woodReso=.5;s.woodSelect=4;
+        auto a=dry,b=dry,ar=dry,br=dry;
+        yodo::WoodenChest old{};old.prepare(rate,s.woodMix,s.woodReso);
+        bank.prepare(rate,s);
+        old.process(a.data(),ar.data(),static_cast<int>(a.size()),s.woodSelect,s.woodMix,s.woodReso);
+        bank.process(b.data(),br.data(),static_cast<int>(b.size()),s);
+        check(a==b&&ar==br,"WoodenChest legacy path changed");
+        // Switching models on zero mix is an exact bypass after both fades.
+        s.woodMix=0.;for(int m=0;m<3;++m)s.params[m][yodo::roomCounts[m]-1]=0.f;
+        bank.prepare(rate,s);
+        for(int mode:{1,3,2,0}) {
+            s.selected=mode;b=dry;br=dry;
+            bank.process(b.data(),br.data(),static_cast<int>(b.size()),s);
+            check(b==dry&&br==dry,"Room selector switch at zero mix changed dry signal");
+        }
+    }
+    std::cout<<"Airwindows room checks passed\n";
+}
+
 int main() try {
+    checkRooms();
     // New dial gives the player a wider physical range for clean/edge,
     // without changing the existing drive circuit or its endpoints.
     check(std::abs(yodo::legacyGainFromDial(4.f)-1.5f)<1.e-5f,"new gain 4 anchor");
@@ -231,3 +300,4 @@ int main() try {
     }
     std::cout<<"DSP checks passed\n";return 0;
 } catch(const std::exception& e) {std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
+

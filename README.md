@@ -4,9 +4,9 @@ A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime
 
 ![YodoVoxAC10 v0.8 editor (before the new routing tumbler and IR level control)](docs/images/editor.png)
 
-**Version 0.10 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+**Version 0.11 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
 
-## Playing v0.10
+## Playing v0.11
 
 The Gain dial now has a much gentler taper. Old Gain 1.5 is new Gain 4.0; old Chime (2.4) is about 5.0. The factory presets and older saved settings are translated to the new dial scale, and normalized host automation retains its previous meaning. Maximum gain is unchanged.
 
@@ -22,7 +22,7 @@ Play one string at a time and mute the others. The header shows the nearest note
 
 ## Choose a cabinet
 
-**Built-in cabinet** remains the default. Click **Load IR...** or drag one mono or stereo WAV, AIFF or FLAC file onto the editor. Loading a valid impulse response turns Cabinet on. The reverb tumbler under the Reverb dial points left for **Before cab** and right for **After cab**. Click to flip it. Before is the default for both the built-in cabinet and loaded IRs. The position is saved in your project and stays put when you change presets. WoodenChest stays after the cabinet and output trim. Use **IR Level** (-18 to +6 dB) to level-match loaded IRs after convolution. Double-click for 0 dB. It is saved in the project and retained while browsing files; it does not change the built-in cabinet or a bypassed cabinet.
+**Built-in cabinet** remains the default. Click **Load IR...** or drag one mono or stereo WAV, AIFF or FLAC file onto the editor. Loading a valid impulse response turns Cabinet on. The reverb tumbler under the Reverb dial points left for **Before cab** and right for **After cab**. Click to flip it. Before is the default for both the built-in cabinet and loaded IRs. The position is saved in your project and stays put when you change presets. The Airwindows reverb stage stays after the cabinet and output trim. Use **IR Level** (-18 to +6 dB) to level-match loaded IRs after convolution. Double-click for 0 dB. It is saved in the project and retained while browsing files; it does not change the built-in cabinet or a bypassed cabinet.
 
 - Load one IR, then click **Previous** or **Next** to audition the other compatible files in that folder. The buttons follow natural filename order (2 before 10), wrap at both ends and skip invalid files. Subfolders are excluded.
 - Your session stores the original file path for browsing alongside the embedded audio. If the folder moves or you reopen a v0.5 session, use **Load IR...** once to reconnect browsing. The embedded sound still works.
@@ -31,15 +31,23 @@ Play one string at a time and mute the others. The header shows the nearest note
 - Each instance saves the IR audio and selection in your DAW project. You can move the source file after saving. Only share sessions containing IRs you have permission to share.
 - Use non-silent files up to 2 seconds and 8 MiB, from 8 to 384 kHz. Files are automatically resampled and energy-normalised. Leading silence is preserved. An invalid file leaves the current cabinet in place.
 
-## WoodenChest after the amp
+## Airwindows reverb after the amp
 
-The second stage uses [Airwindows WoodenChest](https://github.com/airwindows/airwindows/tree/master/plugins/WinVST/WoodenChest). No extra plug-in is required. Start with **Select 0, Resonance 50%, Mix 8%** and turn the amp Reverb down to hear the reflections clearly. Compare against 0% while playing short chords.
+Choose one of four original Airwindows algorithms in the **Airwindows Reverb** selector. No extra plug-in is required.
 
-- **Select** chooses one of 17 reflection patterns (0–16). Changing patterns clears the delay lines.
-- **Resonance** controls feedback. Lower it for a shorter sound.
-- **Mix** blends the complete amp output with the reflections in 0.1% increments. At 0% the amp passes through unchanged. At 100% only reflections remain. Mix starts at 0%.
+| Algorithm | Character | Controls |
+| --- | --- | --- |
+| WoodenChest | Short resonant reflections | Select, Resonance, Mix |
+| kWoodRoom | Compact wooden room | Regen, Derez, Filter, Early RF, Position, Mix |
+| kRockstar2 | Larger performance hall | Regen, Position, DownRez, Distance, Mix |
+| kGuitarHall2 | Guitar-oriented hall | Regen, Derez, Filter, Early RF, Position, Mix |
 
-All three controls support automation and session recall. Changing amp presets leaves WoodenChest alone. The OUT meter measures the final blend.
+WoodenChest is still the default, with Select 0–16, Resonance 50% and Mix 0%.
+For clean and edge-of-breakup tones, try WoodenChest at 8% Mix or one of the new reverbs at its 15% starting Mix. Lower the amp Reverb to hear the room separately.
+Regen adjusts feedback; Derez/DownRez adjust the internal processing rate and texture; Filter, Early RF and Position shape the reflected sound. Distance adds the distance-dependent filtering in kRockstar2. Mix is a smoothed linear dry/wet blend: 0% is exact dry, 100% is fully wet.
+
+Each algorithm has independent automatable settings saved with the DAW session.
+Amp presets leave them alone. Switching models briefly fades through the dry signal and clears the destination network rather than preserving the old reverb tail indefinitely. The OUT meter measures the final blend.
 
 ## Dial in your guitar
 
@@ -125,3 +133,4 @@ c++ -std=c++20 -O2 -I Source tools/AmpRender.cpp -o build-dsp/amp_render
 See [NAM A2 reference and calibration workflow](docs/NAM_CALIBRATION.md) for a reproducible way to compare this engine with **locally obtained, authorized** NAM captures. This version does not contain a NAM runtime or load NAM captures in the plugin. The offline workflow measures harmonic response and can fit the existing controls against a local capture. Neither capture files nor measurements should be committed.
 
 See [DSP design](docs/DSP.md) and [third-party notices](THIRD_PARTY.md). The source is initially GPLv3, following YodoInflator's setup.
+

@@ -5,9 +5,17 @@
 - Python's NumPy and SciPy are optional measurement dependencies, not shipped with the audio plugin.
 - No third-party captures, IRs, logos or audio are included. Vox and AC10 identify the inspiration only; no endorsement or affiliation is claimed.
 
-## Airwindows WoodenChest
+## Airwindows reverb algorithms
 
-Source adapted from [Chris Johnson’s WoodenChest](https://github.com/airwindows/airwindows/tree/master/plugins/WinVST/WoodenChest). The plug-in uses the stereo reflection network with a linear mix in place of Depth. Standalone dither and noise injection are omitted.
+Source adapted from [Chris Johnson’s WoodenChest](https://github.com/airwindows/airwindows/tree/master/plugins/WinVST/WoodenChest). The plug-in uses the stereo reflection network with a linear mix in place of Depth. Standalone dither and denormal noise injection are omitted.
+
+The following DSP is also adapted from the original Airwindows VST sources, pinned to commit `2b01569fde968f0ff7cd6c8caa0cbb5bea7eff89`:
+
+- [kWoodRoom](https://github.com/airwindows/airwindows/tree/2b01569fde968f0ff7cd6c8caa0cbb5bea7eff89/plugins/WinVST/kWoodRoom)
+- [kRockstar2](https://github.com/airwindows/airwindows/tree/2b01569fde968f0ff7cd6c8caa0cbb5bea7eff89/plugins/WinVST/kRockstar2)
+- [kGuitarHall2](https://github.com/airwindows/airwindows/tree/2b01569fde968f0ff7cd6c8caa0cbb5bea7eff89/plugins/WinVST/kGuitarHall2)
+
+The processing networks are preserved, with the VST2 wrapper removed, fixed modulation RNG seeds and host-smoothed wet/dry mix. All four are covered by the MIT license below.
 
 MIT License
 
@@ -30,3 +38,4 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+

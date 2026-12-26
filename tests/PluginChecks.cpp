@@ -11,8 +11,11 @@ int main(int argc,char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
     REQUIRE(p && p->hasEditor() && p->getLatencySamples()==16);
-    REQUIRE(p->getParameters().size()==14);
+    REQUIRE(p->getParameters().size()==32);
     auto params=p->getParameters();
+    auto* choice=dynamic_cast<juce::AudioParameterChoice*>(params[14]);
+    REQUIRE(choice && choice->choices.size()==4 && choice->getIndex()==0);
+    REQUIRE(choice->choices[1]=="kWoodRoom" && choice->choices[2]=="kRockstar2" && choice->choices[3]=="kGuitarHall2");
     auto* levelParam=dynamic_cast<juce::RangedAudioParameter*>(params[13]);
     REQUIRE(levelParam);
     REQUIRE(std::abs(levelParam->convertFrom0to1(levelParam->getValue()))<.001f);
@@ -44,6 +47,15 @@ int main(int argc,char** argv) {
     REQUIRE(legacyXml);
     auto legacyTree=juce::ValueTree::fromXml(*legacyXml);
     legacyTree.removeProperty("gainTaperVersion",nullptr);
+    for(int i=14;i<params.size();++i) {
+        auto* identified=dynamic_cast<juce::AudioProcessorParameterWithID*>(params[i]);
+        REQUIRE(identified);
+        auto child=legacyTree.getChildWithProperty("id",identified->paramID);
+        REQUIRE(child.isValid());
+        legacyTree.removeChild(child,nullptr);
+    }
+    params[14]->setValueNotifyingHost(1.f);
+    params[20]->setValueNotifyingHost(.9f);
     auto legacyGain=legacyTree.getChildWithProperty("id","gain");
     REQUIRE(legacyGain.isValid());
     legacyGain.setProperty("value",1.5f,nullptr);
@@ -52,6 +64,8 @@ int main(int argc,char** argv) {
     REQUIRE(legacyStateXml);
     juce::AudioProcessor::copyXmlToBinary(*legacyStateXml,legacyState);
     p->setStateInformation(legacyState.getData(),static_cast<int>(legacyState.getSize()));
+    REQUIRE(choice->getIndex()==0);
+    REQUIRE(std::abs(params[20]->getValue()-.15f)<.001f);
     REQUIRE(std::abs(gainParam->convertFrom0to1(gainParam->getValue())-4.f)<.01f);
     REQUIRE(std::abs(gainParam->getValue()-.15f)<.001f);
     juce::MemoryBlock newGainState;
@@ -76,8 +90,33 @@ int main(int argc,char** argv) {
     }
     // Editor creation and destruction on the JUCE message thread.
     auto editor=std::unique_ptr<juce::AudioProcessorEditor>(p->createEditor());
-    REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==628);
+    REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==660);
     REQUIRE(editor->getNumChildComponents()>=9);
+    auto* roomMenu=dynamic_cast<juce::ComboBox*>(editor->findChildWithID("roomAlgorithm"));
+    REQUIRE(roomMenu && roomMenu->getNumItems()==4 && roomMenu->getSelectedId()==1);
+    auto* chestSelect=editor->findChildWithID("woodSelect");
+    auto* woodRoomMix=dynamic_cast<juce::Slider*>(editor->findChildWithID("woodRoomMix"));
+    auto* rockMix=dynamic_cast<juce::Slider*>(editor->findChildWithID("rockstarMix"));
+    auto* hallMix=dynamic_cast<juce::Slider*>(editor->findChildWithID("guitarHallMix"));
+    REQUIRE(chestSelect && woodRoomMix && rockMix && hallMix);
+    REQUIRE(chestSelect->isVisible() && !woodRoomMix->isVisible());
+    roomMenu->setSelectedId(2,juce::sendNotificationSync);
+    REQUIRE(choice->getIndex()==1 && woodRoomMix->isVisible() && !chestSelect->isVisible());
+    woodRoomMix->setValue(23.,juce::sendNotificationSync);
+    roomMenu->setSelectedId(3,juce::sendNotificationSync);
+    REQUIRE(choice->getIndex()==2 && !woodRoomMix->isVisible() && rockMix->isVisible());
+    rockMix->setValue(37.,juce::sendNotificationSync);
+    roomMenu->setSelectedId(4,juce::sendNotificationSync);
+    REQUIRE(choice->getIndex()==3 && hallMix->isVisible() && !rockMix->isVisible());
+    hallMix->setValue(42.,juce::sendNotificationSync);
+    juce::MemoryBlock roomState;p->getStateInformation(roomState);
+    p->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
+    p->setStateInformation(roomState.getData(),static_cast<int>(roomState.getSize()));
+    REQUIRE(choice->getIndex()==3);
+    REQUIRE(std::abs(params[20]->getValue()-.23f)<.001f);
+    REQUIRE(std::abs(params[25]->getValue()-.37f)<.001f);
+    REQUIRE(std::abs(params[31]->getValue()-.42f)<.001f);
+    p->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
     auto* gainDial=dynamic_cast<juce::Slider*>(editor->findChildWithID("gain"));
     REQUIRE(gainDial);
     // Four really occupies 40% of the physical arc, not the legacy 15%.
@@ -202,3 +241,4 @@ int main(int argc,char** argv) {
     p->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
     std::cout<<"Plugin checks passed\n";
 }
+

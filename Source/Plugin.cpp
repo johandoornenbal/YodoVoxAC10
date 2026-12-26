@@ -2,7 +2,7 @@
 #include "AmpEngine.h"
 #include "GuitarTuner.h"
 #include "CabinetIR.h"
-#include "WoodenChest.h"
+#include "RoomBank.h"
 #include <atomic>
 #include <array>
 #include <memory>
@@ -46,6 +46,17 @@ AudioProcessorValueTreeState::ParameterLayout makeLayout() {
     l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"irLevel",5},"IR Level",
         juce::NormalisableRange<float>(-18.f,6.f,.1f),0.f,
         juce::AudioParameterFloatAttributes().withLabel("dB")));
+    juce::StringArray roomChoices;
+    for(auto name:yodo::roomNames) roomChoices.add(name);
+    l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"roomAlgorithm",6},
+        "Airwindows Reverb",roomChoices,0));
+    for(int m=0;m<3;++m) for(int i=0;i<yodo::roomCounts[m];++i) {
+        const auto& spec=yodo::roomParameters[m][i];
+        l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{spec.id,6},
+            String(yodo::roomNames[m+1])+" "+spec.label,
+            juce::NormalisableRange<float>(0.f,100.f,.1f),spec.initial,
+            juce::AudioParameterFloatAttributes().withLabel("%")));
+    }
     return l;
 }
 
@@ -62,13 +73,16 @@ public:
         irLevel=state.getRawParameterValue("irLevel");
         tight=state.getRawParameterValue("tight");
         cabinet=state.getRawParameterValue("cabinet");
+        roomAlgorithm=state.getRawParameterValue("roomAlgorithm");
+        for(int m=0;m<3;++m) for(int i=0;i<yodo::roomCounts[m];++i)
+            roomValues[m][i]=state.getRawParameterValue(yodo::roomParameters[m][i].id);
         setLatencySamples(yodo::AmpEngine::latencySamples);
     }
     const String getName() const override { return "YodoVoxAC10"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 3.; }
+    double getTailLengthSeconds() const override { return 30.; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -85,11 +99,21 @@ public:
         return {values[0]->load(),values[1]->load(),values[2]->load(),values[3]->load(),
                 values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f,reverbAfter->load()>.5f,irLevel->load()};
     }
+    yodo::RoomSettings roomSettings() const noexcept {
+        yodo::RoomSettings s;
+        s.selected=static_cast<int>(roomAlgorithm->load());
+        s.woodSelect=static_cast<int>(woodSelect->load());
+        s.woodMix=woodMix->load()/100.;
+        s.woodReso=woodReso->load()/100.;
+        for(int m=0;m<3;++m) for(int i=0;i<yodo::roomCounts[m];++i)
+            s.params[m][i]=roomValues[m][i]->load()/100.f;
+        return s;
+    }
     void prepareToPlay(double rate,int) override {
         tuner.prepare(rate);
         amp.prepare(rate,controls());
         ir.prepare(rate,getTotalNumOutputChannels());
-        chest.prepare(rate,woodMix->load()/100.,woodReso->load()/100.);
+        rooms.prepare(rate,roomSettings());
         inputPeak.store(0);outputPeak.store(0);
     }
     void releaseResources() override {}
@@ -106,8 +130,7 @@ public:
         amp.setControls(controls());
         amp.processWithCabinet(buffer.getArrayOfWritePointers(),out,in,n,
             [this](float** audio,int count,int size,float* mix){ ir.process(audio,count,size,mix); });
-        chest.process(buffer.getWritePointer(0),out>1?buffer.getWritePointer(1):nullptr,n,
-                      static_cast<int>(woodSelect->load()),woodMix->load()/100.,woodReso->load()/100.);
+        rooms.process(buffer.getWritePointer(0),out>1?buffer.getWritePointer(1):nullptr,n,roomSettings());
         peak=0.f;
         for(int ch=0;ch<out;++ch)peak=std::max(peak,buffer.getMagnitude(ch,0,n));
         outputPeak.store(peak,std::memory_order_relaxed);
@@ -130,6 +153,20 @@ public:
                     level.setProperty("id","irLevel",nullptr);
                     level.setProperty("value",0.f,nullptr);
                     tree.appendChild(level,nullptr);
+                }
+                // Missing parameters in older sessions must restore their
+                // original WoodenChest algorithm and new room defaults.
+                auto ensureRoomParam=[&tree](const char* id,float value) {
+                    if(tree.getChildWithProperty("id",id).isValid())return;
+                    juce::ValueTree param("PARAM");
+                    param.setProperty("id",id,nullptr);
+                    param.setProperty("value",value,nullptr);
+                    tree.appendChild(param,nullptr);
+                };
+                ensureRoomParam("roomAlgorithm",0.f);
+                for(int m=0;m<3;++m) for(int i=0;i<yodo::roomCounts[m];++i) {
+                    const auto& spec=yodo::roomParameters[m][i];
+                    ensureRoomParam(spec.id,spec.initial);
                 }
                 // APVTS stores denormalised values. Translate pre-v0.10
                 // states once; new saves are explicitly marked above.
@@ -163,7 +200,9 @@ public:
     std::atomic<float> inputPeak{0},outputPeak{0};
 private:
     yodo::AmpEngine amp;
-    yodo::WoodenChest chest{};
+    yodo::RoomBank rooms;
+    std::atomic<float>* roomAlgorithm{};
+    std::array<std::array<std::atomic<float>*,6>,3> roomValues{};
     std::atomic<float> *woodSelect{}, *woodMix{}, *woodReso{};
     std::array<std::atomic<float>*,7> values{};
     std::atomic<float>* cabinet{};
@@ -302,12 +341,35 @@ public:
         for(size_t i=0;i<wood.size();++i) {
             auto& dial=wood[i];
             dial.setName(ids[i]);
+            dial.setComponentID(ids[i]);
             dial.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             dial.setTextBoxStyle(juce::Slider::TextBoxBelow,false,78,22);
             if(i) dial.setTextValueSuffix(" %");
             addAndMakeVisible(dial);
             woodAttachments[i]=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.state,ids[i],dial);
         }
+        roomMenu.setComponentID("roomAlgorithm");
+        roomMenu.setTooltip("Select the post-amp Airwindows reverb");
+        for(int i=0;i<static_cast<int>(yodo::roomNames.size());++i)
+            roomMenu.addItem(yodo::roomNames[i],i+1);
+        addAndMakeVisible(roomMenu);
+        for(int m=0;m<3;++m) for(int i=0;i<yodo::roomCounts[m];++i) {
+            const auto& spec=yodo::roomParameters[m][i];
+            auto& dial=roomDials[m][i];
+            dial.setName(spec.label);
+            dial.setComponentID(spec.id);
+            dial.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            dial.setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);
+            dial.setTextBoxStyle(juce::Slider::TextBoxBelow,false,78,22);
+            dial.setNumDecimalPlacesToDisplay(1);
+            dial.setTextValueSuffix(" %");
+            dial.setDoubleClickReturnValue(true,spec.initial);
+            addChildComponent(dial);
+            roomAttachments[m][i]=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.state,spec.id,dial);
+        }
+        roomMenuAttachment=std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment>(proc.state,"roomAlgorithm",roomMenu);
+        roomMenu.onChange=[this]{refreshRoomControls();};
+        refreshRoomControls();
         addAndMakeVisible(source);
         addAndMakeVisible(loadIR);
         irLevel.setName("IR Level");
@@ -352,7 +414,7 @@ public:
         };
         tune.setToggleState(true,juce::dontSendNotification);
         proc.tuner.enabled.store(true);
-        setSize(820,628);startTimerHz(30);
+        setSize(820,660);startTimerHz(30);
     }
     bool isInterestedInFileDrag(const juce::StringArray& files) override {
         return files.size()==1 && juce::File(files[0]).hasFileExtension("wav;aif;aiff;flac");
@@ -371,14 +433,17 @@ public:
         preset.setBounds(535,29,253,34);
         const int left=28, step=109;
         for(std::size_t i=0;i<knobs.size();++i)dials[i].setBounds(left+static_cast<int>(i)*step,133,109,117);
-        for(size_t i=0;i<wood.size();++i) wood[i].setBounds(412+static_cast<int>(i)*124,478,120,105);
+        roomMenu.setBounds(240,459,241,28);
+        for(int i=0;i<3;++i)wood[i].setBounds(roomDialX(i,3),514,116,100);
+        for(int m=0;m<3;++m) for(int i=0;i<yodo::roomCounts[m];++i)
+            roomDials[m][i].setBounds(roomDialX(i,yodo::roomCounts[m]),514,116,100);
         tight.setBounds(644,348,144,26);
         cabinet.setBounds(644,374,144,26);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(Colour(bg));
-        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,599,12);
-        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,595,11);
+        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,631,12);
+        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,627,11);
         g.setColour(Colour(teal));g.fillRoundedRectangle(32,26,4,43,2);
         g.setColour(Colour(pale));g.setFont(juce::FontOptions(32.f,juce::Font::bold));g.drawText("Yodo AC10",46,22,360,40,juce::Justification::centredLeft);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.5f));g.drawText("TEN-WATT BRITISH VOICING",47,62,400,19,juce::Justification::centredLeft);
@@ -395,27 +460,37 @@ public:
         g.setFont(juce::FontOptions(11.f,juce::Font::bold));
         g.drawText("IR LEVEL",684,286,103,15,juce::Justification::centred);
         g.addTransform(juce::AffineTransform::translation(0.f,74.f));
-        g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,376,760,140,8);
+        g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,376,760,172,8);
         g.setColour(Colour(teal));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
-        g.drawText("02   /   AIRWINDOWS",49,398,320,22,juce::Justification::centredLeft);
-        g.setColour(Colour(pale));g.setFont(juce::FontOptions(27.f,juce::Font::bold));
-        g.drawText("WoodenChest",48,422,320,36,juce::Justification::centredLeft);
-        g.setColour(Colour(muted));g.setFont(juce::FontOptions(14.f));
-        g.drawText("Post-amp room reflections",49,464,335,22,juce::Justification::centredLeft);
+        g.drawText("AIRWINDOWS REVERB",49,386,185,26,juce::Justification::centredLeft);
+        g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.5f));
+        g.drawText("Post-amp / cabinet",500,386,265,26,juce::Justification::centredRight);
         constexpr std::array labels{"SELECT","RESONANCE","MIX"};
+        const int count=visibleRoom>0?yodo::roomCounts[visibleRoom-1]:3;
         g.setFont(juce::FontOptions(13.f,juce::Font::bold));
-        for(int i=0;i<3;++i) {
-            g.setColour(Colour(i==2?accent:pale));
-            g.drawText(labels[static_cast<size_t>(i)],412+i*124,383,120,20,juce::Justification::centred);
+        for(int i=0;i<count;++i) {
+            g.setColour(Colour(i==count-1?accent:pale));
+            auto label=visibleRoom>0?String(yodo::roomParameters[visibleRoom-1][i].label).toUpperCase():String(labels[i]);
+            g.drawText(label,roomDialX(i,count),419,116,20,juce::Justification::centred);
         }
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.10",650,348,140,21,juce::Justification::centredLeft);
-        g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,524,760,5,2);
-        g.setColour(Colour(accent));g.fillRoundedRectangle(30,524,134,5,2);
+        g.drawText("DSP prototype  v0.11",650,348,140,21,juce::Justification::centredLeft);
+        g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,556,760,5,2);
+        g.setColour(Colour(accent));g.fillRoundedRectangle(30,556,134,5,2);
     }
 private:
+    static int roomDialX(int i,int count) {return (820-count*122)/2+i*122+3;}
+    void refreshRoomControls() {
+        const int selected=juce::jlimit(0,3,roomMenu.getSelectedId()-1);
+        if(visibleRoom==selected)return;
+        visibleRoom=selected;
+        for(auto& dial:wood)dial.setVisible(selected==0);
+        for(int m=0;m<3;++m) for(int i=0;i<yodo::roomCounts[m];++i)
+            roomDials[m][i].setVisible(selected==m+1);
+        repaint(30,450,760,172);
+    }
     void enableCabinet() {
         if(auto* param=proc.state.getParameter("cabinet");param && param->getValue()<.5f) {
             param->beginChangeGesture();param->setValueNotifyingHost(1.f);param->endChangeGesture();
@@ -487,6 +562,7 @@ private:
         shownIn=std::max(proc.inputPeak.exchange(0.f),shownIn*.84f);
         shownOut=std::max(proc.outputPeak.exchange(0.f),shownOut*.84f);
         refreshCabinet();
+        refreshRoomControls();
         repaint(30,352,580,89);
     }
     static void meter(juce::Graphics& g,int x,int y,const char* name,float peak) {
@@ -509,6 +585,11 @@ private:
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,7> dialAttachments;
     std::array<juce::Slider,3> wood;
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,3> woodAttachments;
+    juce::ComboBox roomMenu;
+    std::array<std::array<juce::Slider,6>,3> roomDials;
+    std::array<std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,6>,3> roomAttachments;
+    std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> roomMenuAttachment;
+    int visibleRoom=-1;
     juce::ComboBox source;
     juce::TextButton previousIR{"Previous"},nextIR{"Next"};
     juce::TextButton loadIR{"Load IR..."};
@@ -530,3 +611,4 @@ juce::AudioProcessorEditor* Processor::createEditor(){return new Editor(*this);}
 } // namespace
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new Processor();}
+

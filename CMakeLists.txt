@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(YodoVoxAC10 VERSION 0.10.0 LANGUAGES C CXX)
+project(YodoVoxAC10 VERSION 0.11.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -56,3 +56,4 @@ if(YODO_BUILD_PLUGIN)
     add_test(NAME plugin_wrapper COMMAND plugin_checks)
   endif()
 endif()
+
