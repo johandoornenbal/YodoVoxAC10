@@ -2,11 +2,11 @@
 
 A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime and soft breakup of a small British ten-watt valve combo. VST3 and AU, with a custom Doornenbal Audio editor.
 
-![YodoVoxAC10 plug-in editor with Tight edge and Cabinet enabled](docs/images/editor.png)
+![YodoVoxAC10 v0.8 editor (before the new routing tumbler and IR level control)](docs/images/editor.png)
 
-**Version 0.8 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+**Version 0.9 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
 
-## Playing v0.8
+## Playing v0.9
 
 Start with **Chime** at zero input trim. Pick quietly, then strum hard. If chords break up too early, back off Input or switch to **Glassy clean**. For a leaner attack try **Just breaking**. **Warm edge** feeds more bass into the preamp and uses less Master. Match listening levels with Output before judging the difference.
 
@@ -20,7 +20,7 @@ Play one string at a time and mute the others. The header shows the nearest note
 
 ## Choose a cabinet
 
-**Built-in cabinet** remains the default. Click **Load IR...** or drag one mono or stereo WAV, AIFF or FLAC file onto the editor. Loading a valid impulse response turns Cabinet on. Click **Before cab** under Reverb to switch to **After cab**. The button shows the current position. Before is the default for both the built-in cabinet and loaded IRs. The position is saved in your project and stays put when you change presets. WoodenChest stays after the cabinet and output trim. Lower Output before comparing files because their levels can differ.
+**Built-in cabinet** remains the default. Click **Load IR...** or drag one mono or stereo WAV, AIFF or FLAC file onto the editor. Loading a valid impulse response turns Cabinet on. The reverb tumbler under the Reverb dial points left for **Before cab** and right for **After cab**. Click to flip it. Before is the default for both the built-in cabinet and loaded IRs. The position is saved in your project and stays put when you change presets. WoodenChest stays after the cabinet and output trim. Use **IR Level** (-18 to +6 dB) to level-match loaded IRs after convolution. Double-click for 0 dB. It is saved in the project and retained while browsing files; it does not change the built-in cabinet or a bypassed cabinet.
 
 - Load one IR, then click **Previous** or **Next** to audition the other compatible files in that folder. The buttons follow natural filename order (2 before 10), wrap at both ends and skip invalid files. Subfolders are excluded.
 - Your session stores the original file path for browsing alongside the embedded audio. If the folder moves or you reopen a v0.5 session, use **Load IR...** once to reconnect browsing. The embedded sound still works.
@@ -61,6 +61,7 @@ Use a mono guitar DI or a stereo recorded signal. Set the interface to instrumen
 | Output | Independent post-amp level; turn down if OUT reaches 0 dBFS. |
 | Tight edge | Tightens bass before breakup and reduces asymmetric distortion. |
 | Cabinet | Enable or bypass the selected built-in cabinet or IR. |
+| IR Level | -18 to +6 dB trim for the loaded impulse response only, independent of amp Output. |
 
 The six factory tones are actions in the drop-down, from **Glassy clean** and **Chime** through **Just breaking**, **Warm edge**, **British crunch** and **Tight edge**. They update the amp controls and are automatable. Custom knob positions are remembered in the DAW project. Double-click a knob to reset it, or type the value in its box.
 

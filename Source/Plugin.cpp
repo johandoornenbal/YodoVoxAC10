@@ -39,6 +39,9 @@ AudioProcessorValueTreeState::ParameterLayout makeLayout() {
             juce::AudioParameterFloatAttributes().withLabel("%")));
     }
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"reverbAfter",4},"Reverb after cabinet",false));
+    l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"irLevel",5},"IR Level",
+        juce::NormalisableRange<float>(-18.f,6.f,.1f),0.f,
+        juce::AudioParameterFloatAttributes().withLabel("dB")));
     return l;
 }
 
@@ -52,6 +55,7 @@ public:
         woodMix=state.getRawParameterValue("woodMix");
         woodReso=state.getRawParameterValue("woodReso");
         reverbAfter=state.getRawParameterValue("reverbAfter");
+        irLevel=state.getRawParameterValue("irLevel");
         tight=state.getRawParameterValue("tight");
         cabinet=state.getRawParameterValue("cabinet");
         setLatencySamples(yodo::AmpEngine::latencySamples);
@@ -75,7 +79,7 @@ public:
     }
     yodo::Controls controls() const noexcept {
         return {values[0]->load(),values[1]->load(),values[2]->load(),values[3]->load(),
-                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f,reverbAfter->load()>.5f};
+                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f,reverbAfter->load()>.5f,irLevel->load()};
     }
     void prepareToPlay(double rate,int) override {
         tuner.prepare(rate);
@@ -115,6 +119,13 @@ public:
                 auto tree=juce::ValueTree::fromXml(*xml);
                 ir.restore(tree);
                 for(auto key:{"irAudio","irName","irSelected","irPath"}) tree.removeProperty(key,nullptr);
+                if(!tree.getChildWithProperty("id","irLevel").isValid()) {
+                    // Sessions saved before v0.9 always used unity IR level.
+                    juce::ValueTree level("PARAM");
+                    level.setProperty("id","irLevel",nullptr);
+                    level.setProperty("value",0.f,nullptr);
+                    tree.appendChild(level,nullptr);
+                }
                 state.replaceState(tree);
             }
     }
@@ -145,6 +156,7 @@ private:
     std::atomic<float>* cabinet{};
     std::atomic<float>* tight{};
     std::atomic<float>* reverbAfter{};
+    std::atomic<float>* irLevel{};
 };
 
 constexpr auto bg=0xff171b1b;
@@ -171,20 +183,22 @@ public:
         setColour(juce::ToggleButton::tickColourId,Colour(teal));
         setColour(juce::ToggleButton::tickDisabledColourId,Colour(muted));
     }
-    void drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,float pos,float start,float end,juce::Slider&) override {
-        const float r=std::min(w,h)*.42f, cx=x+w*.5f, cy=y+h*.5f, angle=start+pos*(end-start);
+    void drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,float pos,float start,float end,juce::Slider& slider) override {
+        const bool compact=slider.getComponentID()=="irLevel";
+        const float scale=compact?std::min(w,h)/90.f:1.f;
+        const float r=std::min(w,h)*(compact?.34f:.42f), cx=x+w*.5f, cy=y+h*.5f, angle=start+pos*(end-start);
         auto arc=[&](float a,float b,float radius,Colour c,float thickness) {
             if(b<=a)return;
             juce::Path p;p.addCentredArc(cx,cy,radius,radius,0.f,a,b,true);
             g.setColour(c);g.strokePath(p,juce::PathStrokeType(thickness,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
         };
-        arc(start,end,r+5.f,Colour(0xff56635a),3.f);
-        arc(start,angle,r+5.f,Colour(accent),3.f);
+        arc(start,end,r+5.f*scale,Colour(0xff56635a),3.f*scale);
+        arc(start,angle,r+5.f*scale,Colour(accent),3.f*scale);
         for(int i=0;i<=10;++i) {
             float a=start+(end-start)*i/10.f;
             const float s=std::sin(a),c=-std::cos(a);
             g.setColour(Colour(0xff778175));
-            g.drawLine(cx+s*(r+10),cy+c*(r+10),cx+s*(r+13),cy+c*(r+13),i%5==0?1.6f:.8f);
+            g.drawLine(cx+s*(r+10*scale),cy+c*(r+10*scale),cx+s*(r+13*scale),cy+c*(r+13*scale),(i%5==0?1.6f:.8f)*scale);
         }
         g.setColour(Colour(0xff0a100f)); g.fillEllipse(cx-r+1,cy-r+3,r*2,r*2);
         g.setGradientFill(juce::ColourGradient(Colour(0xff626c60),cx,cy-r,Colour(0xff252c28),cx,cy+r,false));
@@ -193,7 +207,38 @@ public:
         g.setColour(Colour(0xff333c35));g.drawEllipse(cx-r+4,cy-r+4,r*2-8,r*2-8,1.1f);
         g.setColour(Colour(pale));
         g.drawLine(cx+std::sin(angle)*r*.35f,cy-std::cos(angle)*r*.35f,
-                   cx+std::sin(angle)*r*.76f,cy-std::cos(angle)*r*.76f,3.8f);
+                   cx+std::sin(angle)*r*.76f,cy-std::cos(angle)*r*.76f,3.8f*scale);
+    }
+};
+
+// A two-position mechanical-style tumbler; the existing bool remains the
+// source of truth for automation and session recall (false=left, true=right).
+class RouteSwitch final : public juce::Button {
+public:
+    RouteSwitch():juce::Button("Reverb routing") {
+        setClickingTogglesState(true);
+        setTooltip("Reverb routing: left = before cabinet, right = after cabinet");
+    }
+    void paintButton(juce::Graphics& g,bool hovered,bool pressed) override {
+        const bool after=getToggleState();
+        const auto bounds=getLocalBounds().toFloat();
+        const float cx=bounds.getCentreX(),cy=bounds.getCentreY();
+        g.setFont(juce::FontOptions(10.5f,juce::Font::bold));
+        g.setColour(Colour(after?muted:accent));
+        g.drawText("BEFORE",bounds.withRight(cx-22.f),juce::Justification::centred);
+        g.setColour(Colour(after?accent:muted));
+        g.drawText("AFTER",bounds.withLeft(cx+22.f),juce::Justification::centred);
+        juce::Rectangle<float> housing(cx-20.f,cy-9.f,40.f,18.f);
+        g.setColour(Colour(0xff0a100f));g.fillRoundedRectangle(housing,8.f);
+        g.setColour(Colour(hovered||hasKeyboardFocus(true)?accent:0xff68756a));
+        g.drawRoundedRectangle(housing,8.f,1.f);
+        g.setColour(Colour(0xff737d71));g.fillEllipse(cx-6.f,cy-6.f,12.f,12.f);
+        const float end=cx+(after?13.f:-13.f);
+        g.setColour(Colour(0xff0a100f));
+        g.drawLine(cx,cy+1.f,end,cy+1.f,8.f);
+        g.setColour(Colour(pressed?0xffa4ada5:0xffd5d9c8));
+        g.drawLine(cx,cy-1.f,end,cy-1.f,6.f);
+        g.setColour(Colour(pale));g.fillEllipse(end-4.f,cy-5.f,8.f,8.f);
     }
 };
 
@@ -227,10 +272,6 @@ public:
         };
         addAndMakeVisible(route);
         route.setComponentID("reverbAfter");
-        route.setClickingTogglesState(true);
-        route.setColour(juce::TextButton::buttonOnColourId,Colour(teal));
-        route.setColour(juce::TextButton::textColourOnId,Colour(bg));
-        route.onStateChange=[this]{route.setButtonText(route.getToggleState()?"After cab":"Before cab");};
         routeAttachment=std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.state,"reverbAfter",route);
         addAndMakeVisible(tight);
         tight.setButtonText("Tight edge");
@@ -250,6 +291,17 @@ public:
         }
         addAndMakeVisible(source);
         addAndMakeVisible(loadIR);
+        irLevel.setName("IR Level");
+        irLevel.setComponentID("irLevel");
+        irLevel.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        irLevel.setTextBoxStyle(juce::Slider::TextBoxRight,false,57,20);
+        irLevel.setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);
+        irLevel.setTextValueSuffix(" dB");
+        irLevel.setNumDecimalPlacesToDisplay(1);
+        irLevel.setDoubleClickReturnValue(true,0.f);
+        irLevel.setTooltip("Loaded IR level only: -18 to +6 dB. Double-click for unity.");
+        addAndMakeVisible(irLevel);
+        irLevelAttachment=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.state,"irLevel",irLevel);
         addAndMakeVisible(previousIR);addAndMakeVisible(nextIR);
         previousIR.setComponentID("previousIR");nextIR.setComponentID("nextIR");
         previousIR.onClick=[this]{browse(-1);};
@@ -257,6 +309,7 @@ public:
         source.setComponentID("cabSource");
         source.onChange=[this] {
             proc.ir.select(source.getSelectedId()==2);
+            refreshCabinet();
             enableCabinet();
             proc.updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
         };
@@ -290,10 +343,11 @@ public:
     }
     ~Editor() override { stopTimer();proc.tuner.enabled.store(false);setLookAndFeel(nullptr); }
     void resized() override {
-        route.setBounds(581,253,93,22);
-        source.setBounds(144,297,345,32);
-        previousIR.setBounds(497,297,91,32);nextIR.setBounds(594,297,74,32);
-        loadIR.setBounds(678,297,100,32);
+        route.setBounds(563,253,129,24);
+        source.setBounds(144,297,260,32);
+        previousIR.setBounds(412,297,79,32);nextIR.setBounds(497,297,61,32);
+        loadIR.setBounds(564,297,111,32);
+        irLevel.setBounds(684,300,103,43);
         tune.setBounds(248,40,59,25);
         preset.setBounds(535,29,253,34);
         const int left=28, step=109;
@@ -318,6 +372,9 @@ public:
         }
         g.setColour(Colour(teal));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
         g.drawText("CABINET IR",48,297,115,32,juce::Justification::centredLeft);
+        g.setColour(Colour(irLevel.isEnabled()?pale:muted));
+        g.setFont(juce::FontOptions(11.f,juce::Font::bold));
+        g.drawText("IR LEVEL",684,286,103,15,juce::Justification::centred);
         g.addTransform(juce::AffineTransform::translation(0.f,74.f));
         g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,376,760,140,8);
         g.setColour(Colour(teal));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
@@ -335,7 +392,7 @@ public:
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.8",650,348,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  v0.9",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,524,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,524,134,5,2);
     }
@@ -357,6 +414,9 @@ private:
             if(label.isNotEmpty()) source.addItem(label,2);
         }
         source.setSelectedId(use?2:1,juce::dontSendNotification);
+        const bool wasEnabled=irLevel.isEnabled();
+        irLevel.setEnabled(use);
+        if(wasEnabled!=use) repaint(684,286,103,15);
     }
     void browse(int direction) {
         if(proc.ir.stepFile(direction)) { cabinetChanged(); return; }
@@ -433,13 +493,15 @@ private:
     juce::ComboBox source;
     juce::TextButton previousIR{"Previous"},nextIR{"Next"};
     juce::TextButton loadIR{"Load IR..."};
+    juce::Slider irLevel;
+    std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> irLevelAttachment;
     juce::String lastIR;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::TextButton tune{"Tuner"};
     unsigned lastFrame=0,idleTicks=0;
     double pitch=0.;
     juce::ComboBox preset;
-    juce::TextButton route{"Before cab"};
+    RouteSwitch route;
     std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> routeAttachment;
     juce::ToggleButton cabinet,tight;
     std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> cabAttachment,tightAttachment;

@@ -23,6 +23,7 @@ struct Controls {
     bool cabinet = true;
     bool tight = false;
     bool reverbAfter = false;
+    float irLevel = 0.f;    // dB, loaded cabinet IR only
 };
 
 struct Preset { const char* name; Controls controls; };
@@ -193,16 +194,16 @@ public:
     float postAmbience(float y,float verb,float after) noexcept {
         return y+verb*postRoom.tick(y*after);
     }
-    float finish(float y,float cab,float ir,float mix) noexcept {
+    float finish(float y,float cab,float ir,float mix,float irGain) noexcept {
         float c=cabLP2.tick(cabLP.tick(cabChime.tick(cabBody.tick(cabHP.high(y)))));
-        if(mix>0.f) c+=mix*(ir-c);
+        if(mix>0.f) c+=mix*(ir*irGain-c);
         return y+cab*(c-y);
     }
 };
 
 class AmpEngine {
     std::array<AmpChannel,2> channel;
-    Smoother input,gain,bass,treble,master,reverb,output,cab,tightMode,position;
+    Smoother input,gain,bass,treble,master,reverb,output,cab,tightMode,position,irGain;
     static float drive(float x) noexcept {
         x=std::clamp(x,0.f,10.f)*.1f;
         return 1.5f+3.f*x+53.f*x*x;
@@ -220,11 +221,13 @@ public:
         input.reset(dbGain(c.input),sr); gain.reset(drive(c.gain),sr);
         bass.reset(tone(c.bass),sr);treble.reset(tone(c.treble),sr);master.reset(power(c.master),sr);
         position.reset(c.reverbAfter?1.f:0.f,sr);
+        irGain.reset(dbGain(std::clamp(c.irLevel,-18.f,6.f)),sr);
         reverb.reset(wet(c.reverb),sr);output.reset(dbGain(c.output),sr);cab.reset(c.cabinet?1.f:0.f,sr);tightMode.reset(c.tight?1.f:0.f,sr);
     }
     void setControls(Controls c) noexcept {
         input.target=dbGain(c.input);gain.target=drive(c.gain);bass.target=tone(c.bass);treble.target=tone(c.treble);
         position.target=c.reverbAfter?1.f:0.f;
+        irGain.target=dbGain(std::clamp(c.irLevel,-18.f,6.f));
         master.target=power(c.master);reverb.target=wet(c.reverb);output.target=dbGain(c.output);cab.target=c.cabinet?1.f:0.f;tightMode.target=c.tight?1.f:0.f;
     }
     // Process mono, stereo or mono -> stereo without allocation, locking or file access.
@@ -248,10 +251,10 @@ public:
             }
             cabinet(wetChannels,outChannels,size,mix);
             for(int i=0;i<size;++i) {
-                const float o=output.tick(),c=cab.tick();
+                const float o=output.tick(),c=cab.tick(),irTrim=irGain.tick();
                 for(int ch=0;ch<outChannels;++ch) {
                     auto& stage=channel[static_cast<size_t>(ch)];
-                    const float filtered=stage.finish(dry[ch][i],c,wetChannels[ch][i],mix[i]);
+                    const float filtered=stage.finish(dry[ch][i],c,wetChannels[ch][i],mix[i],irTrim);
                     outputs[ch][offset+i]=stage.postAmbience(filtered,amount[i],after[i])*o;
                 }
             }

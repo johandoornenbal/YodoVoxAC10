@@ -11,8 +11,11 @@ int main(int argc,char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
     REQUIRE(p && p->hasEditor() && p->getLatencySamples()==16);
-    REQUIRE(p->getParameters().size()==13);
+    REQUIRE(p->getParameters().size()==14);
     auto params=p->getParameters();
+    auto* levelParam=dynamic_cast<juce::RangedAudioParameter*>(params[13]);
+    REQUIRE(levelParam);
+    REQUIRE(std::abs(levelParam->convertFrom0to1(levelParam->getValue()))<.001f);
     REQUIRE(params[12]->getValue()==0.f);
     params[12]->setValueNotifyingHost(1.f);
     juce::MemoryBlock afterState;p->getStateInformation(afterState);
@@ -50,10 +53,10 @@ int main(int argc,char** argv) {
     auto editor=std::unique_ptr<juce::AudioProcessorEditor>(p->createEditor());
     REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==628);
     REQUIRE(editor->getNumChildComponents()>=9);
-    auto* route=dynamic_cast<juce::TextButton*>(editor->findChildWithID("reverbAfter"));
-    REQUIRE(route && route->getButtonText()=="Before cab");
+    auto* route=dynamic_cast<juce::Button*>(editor->findChildWithID("reverbAfter"));
+    REQUIRE(route && !route->getToggleState());
     route->setToggleState(true,juce::sendNotificationSync);
-    REQUIRE(route->getButtonText()=="After cab" && params[12]->getValue()==1.f);
+    REQUIRE(route->getToggleState() && params[12]->getValue()==1.f);
     route->setToggleState(false,juce::sendNotificationSync);
     REQUIRE(params[12]->getValue()==0.f);
     if(argc==2) {
@@ -70,6 +73,10 @@ int main(int argc,char** argv) {
     auto* drop=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
     auto* source=dynamic_cast<juce::ComboBox*>(editor->findChildWithID("cabSource"));
     REQUIRE(drop && source && source->getSelectedId()==1);
+    auto* irSlider=dynamic_cast<juce::Slider*>(editor->findChildWithID("irLevel"));
+    REQUIRE(irSlider && !irSlider->isEnabled() && irSlider->getMinimum()==-18. && irSlider->getMaximum()==6.);
+    // Turn off the separate room plug-in stage for the exact IR gain-ratio checks.
+    params[11]->setValueNotifyingHost(0.f);
     auto render=[&](double rate) {
         p->prepareToPlay(rate,1024);
         juce::AudioBuffer<float> audio(2,1024);
@@ -110,7 +117,7 @@ int main(int argc,char** argv) {
         REQUIRE(impulse.getFile().copyFileTo(folder.getChildFile(filename)));
     REQUIRE(folder.getChildFile("IR 3.wav").replaceWithText("invalid"));
     drop->filesDropped({folder.getChildFile("IR 1.wav").getFullPathName()},0,0);
-    REQUIRE(prev->isEnabled() && next->isEnabled());
+    REQUIRE(prev->isEnabled() && next->isEnabled() && irSlider->isEnabled());
     next->onClick();REQUIRE(source->getText()=="IR 2.WAV");
     next->onClick();REQUIRE(source->getText()=="IR 10.wav");
     next->onClick();REQUIRE(source->getText()=="IR 1.wav");
@@ -126,12 +133,38 @@ int main(int argc,char** argv) {
     const auto custom=render(48000);
     REQUIRE(custom.getMagnitude(0,0,64)<1.e-6f && custom.getMagnitude(0,64,64)>.001f);
     REQUIRE(custom.getMagnitude(1,0,128)<1.e-6f && custom.getMagnitude(1,128,128)>.001f);
+    irSlider->setValue(6.,juce::sendNotificationSync);
+    REQUIRE(std::abs(levelParam->getValue()-1.f)<.001f);
+    const auto boosted=render(48000);
+    for(int ch=0;ch<2;++ch)for(int i=0;i<1024;++i)
+        REQUIRE(std::abs(boosted.getSample(ch,i)-custom.getSample(ch,i)*std::pow(10.f,6.f/20.f))<3.e-6f);
+    juce::MemoryBlock boostedState;
+    p->getStateInformation(boostedState);
     source->setSelectedId(1,juce::sendNotificationSync);
+    REQUIRE(!irSlider->isEnabled() && std::abs(irSlider->getValue()-6.)<.001);
     const auto original=render(48000);
     REQUIRE(std::equal(original.getReadPointer(0),original.getReadPointer(0)+1024,builtIn.getReadPointer(0)));
     p->setStateInformation(saved.getData(),static_cast<int>(saved.getSize()));
     const auto recalled=render(48000);
     REQUIRE(std::equal(recalled.getReadPointer(0),recalled.getReadPointer(0)+1024,custom.getReadPointer(0)));
+    REQUIRE(std::abs(levelParam->convertFrom0to1(levelParam->getValue()))<.001f);
+    p->setStateInformation(boostedState.getData(),static_cast<int>(boostedState.getSize()));
+    REQUIRE(std::abs(levelParam->getValue()-1.f)<.001f);
+    const auto recalledBoost=render(48000);
+    REQUIRE(std::equal(recalledBoost.getReadPointer(0),recalledBoost.getReadPointer(0)+1024,boosted.getReadPointer(0)));
+    // Old sessions did not contain the new IR level parameter: recall at unity.
+    auto oldXml=juce::AudioProcessor::getXmlFromBinary(saved.getData(),static_cast<int>(saved.getSize()));
+    REQUIRE(oldXml);
+    auto oldTree=juce::ValueTree::fromXml(*oldXml);
+    auto levelTree=oldTree.getChildWithProperty("id","irLevel");
+    REQUIRE(levelTree.isValid());
+    oldTree.removeChild(levelTree,nullptr);
+    juce::MemoryBlock oldState;
+    auto oldStateXml=oldTree.createXml();
+    REQUIRE(oldStateXml);
+    juce::AudioProcessor::copyXmlToBinary(*oldStateXml,oldState);
+    p->setStateInformation(oldState.getData(),static_cast<int>(oldState.getSize()));
+    REQUIRE(std::abs(levelParam->convertFrom0to1(levelParam->getValue()))<.001f);
     REQUIRE(render(96000).getMagnitude(0,100,200)>.001f);
     p->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
     std::cout<<"Plugin checks passed\n";

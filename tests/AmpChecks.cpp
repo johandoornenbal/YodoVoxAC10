@@ -106,6 +106,43 @@ int main() try {
         check(level>0 && !after?tail>1.e-5f:tail<1.e-6f,"reverb must feed the IR");
         check(after && level>0?rms(audio)>1.e-6f:rms(audio)<1.e-6f,"post-cabinet tail");
     }
+    // A unity external convolution makes exact level ratios testable without
+    // file I/O. The trim must scale only the selected IR, before post reverb.
+    for(bool after:{false,true}) {
+        auto apply=[&](float db,bool cab,float irMix,bool ramp=false) {
+            yodo::AmpEngine engine;
+            yodo::Controls controls;
+            controls.reverbAfter=after;controls.reverb=3.f;controls.cabinet=cab;
+            controls.irLevel=ramp?0.f:db;
+            engine.prepare(48000.,controls);
+            auto audio=signal(48000.,.12f,48000);
+            auto filter=[&](float** x,int count,int size,float* mix) {
+                for(int i=0;i<size;++i) {
+                    mix[i]=irMix;
+                    for(int ch=0;ch<count;++ch)x[ch][i]*=.5f;
+                }
+            };
+            float* pointers[]={audio.data()};
+            engine.processWithCabinet(pointers,1,1,24000,filter);
+            controls.irLevel=db;engine.setControls(controls);
+            pointers[0]=audio.data()+24000;
+            engine.processWithCabinet(pointers,1,1,24000,filter);
+            return audio;
+        };
+        auto unity=apply(0,true,1),boost=apply(6,true,1),cut=apply(-18,true,1);
+        for(size_t i=0;i<unity.size();++i) {
+            check(std::abs(boost[i]-unity[i]*yodo::dbGain(6.f))<2.e-6f,"IR level boost");
+            check(std::abs(cut[i]-unity[i]*yodo::dbGain(-18.f))<2.e-6f,"IR level cut");
+        }
+        check(apply(0,true,0)==apply(6,true,0),"IR level changes built-in cabinet");
+        check(apply(0,false,1)==apply(6,false,1),"IR level changes bypassed cabinet");
+        check(apply(99,true,1)==boost,"IR level exceeds +6 dB cap");
+        auto ramp=apply(6,true,1,true);
+        check(std::equal(ramp.begin(),ramp.begin()+24000,unity.begin()),"IR level ramp changes earlier audio");
+        check(std::abs(ramp[24000]-unity[24000])<.001f,"IR level abrupt gain jump");
+        for(size_t i=47000;i<ramp.size();++i)
+            check(std::abs(ramp[i]-boost[i])<.001f,"IR level ramp did not settle");
+    }
     for(int sr:{44100,48000,88200,96000,192000}) {
         yodo::GuitarTuner tuner;
         tuner.enabled=true;
