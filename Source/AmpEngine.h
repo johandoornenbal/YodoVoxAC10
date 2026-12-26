@@ -12,9 +12,20 @@ inline float dbGain(float db) noexcept { return std::pow(10.f, db / 20.f); }
 inline float finite(float x) noexcept { return std::isfinite(x) ? x : 0.f; }
 inline float pole(float hz, double rate) noexcept { return 1.f - std::exp(-2.f * pi * hz / static_cast<float>(rate)); }
 
+// Gain dial v0.10: allocate more travel to clean and edge-of-breakup.
+// (0.4 ^ 2.0704345) = 0.15, so new 4.0 reproduces the old 1.5.
+inline constexpr float gainTaperExponent=2.070434545f;
+inline constexpr float defaultGain=5.0193558f; // old 2.4 (Chime)
+inline float legacyGainFromDial(float dial) noexcept {
+    return 10.f*std::pow(std::clamp(dial,0.f,10.f)*.1f,gainTaperExponent);
+}
+inline float gainDialFromLegacy(float legacy) noexcept {
+    return 10.f*std::pow(std::clamp(legacy,0.f,10.f)*.1f,1.f/gainTaperExponent);
+}
+
 struct Controls {
     float input = 0.f;       // dB before the amplifier
-    float gain = 2.4f;      // 0..10, focused on clean -> edge
+    float gain = defaultGain; // 0..10, v0.10 dial scale
     float bass = 4.5f;
     float treble = 5.5f;
     float master = 4.5f;    // output-stage drive, not DAW output
@@ -27,13 +38,13 @@ struct Controls {
 };
 
 struct Preset { const char* name; Controls controls; };
-inline constexpr std::array<Preset, 6> presets {{
-    {"Glassy clean", {0.f, 1.1f, 4.6f, 5.7f, 4.0f, 1.7f, -2.f, true}},
-    {"Chime",        {0.f, 2.4f, 4.5f, 5.5f, 4.5f, 1.5f, -6.f, true}},
-    {"Just breaking",{0.f, 4.1f, 4.2f, 5.4f, 5.5f, 1.2f, -10.f, true}},
-    {"Warm edge",    {0.f, 4.3f, 8.5f, 5.4f, 4.1f, 0.9f, -10.f, true}},
-    {"British crunch",{0.f, 8.0f, 3.7f, 5.2f, 6.6f, 0.7f, -12.f, true}},
-    {"Tight edge",   {0.f, 4.1f, 5.f, 5.f, 5.5f, 0.8f, -11.f, true, true}}
+inline const std::array<Preset, 6> presets {{
+    {"Glassy clean", {0.f, gainDialFromLegacy(1.1f), 4.6f, 5.7f, 4.0f, 1.7f, -2.f, true}},
+    {"Chime",        {0.f, gainDialFromLegacy(2.4f), 4.5f, 5.5f, 4.5f, 1.5f, -6.f, true}},
+    {"Just breaking",{0.f, gainDialFromLegacy(4.1f), 4.2f, 5.4f, 5.5f, 1.2f, -10.f, true}},
+    {"Warm edge",    {0.f, gainDialFromLegacy(4.3f), 8.5f, 5.4f, 4.1f, 0.9f, -10.f, true}},
+    {"British crunch",{0.f, gainDialFromLegacy(8.0f), 3.7f, 5.2f, 6.6f, 0.7f, -12.f, true}},
+    {"Tight edge",   {0.f, gainDialFromLegacy(4.1f), 5.f, 5.f, 5.5f, 0.8f, -11.f, true, true}}
 }};
 
 struct Smoother {
@@ -205,7 +216,7 @@ class AmpEngine {
     std::array<AmpChannel,2> channel;
     Smoother input,gain,bass,treble,master,reverb,output,cab,tightMode,position,irGain;
     static float drive(float x) noexcept {
-        x=std::clamp(x,0.f,10.f)*.1f;
+        x=legacyGainFromDial(x)*.1f;
         return 1.5f+3.f*x+53.f*x*x;
     }
     static float power(float x) noexcept {

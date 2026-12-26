@@ -35,6 +35,31 @@ int main(int argc,char** argv) {
     REQUIRE(params[8]->getValue()==1.f);
     REQUIRE(std::abs(params[11]->getValue()-.08f)<.001f);
     REQUIRE(std::abs(params[1]->getValue()-.43f)<.002f);
+    auto* gainParam=dynamic_cast<juce::RangedAudioParameter*>(params[1]);
+    REQUIRE(gainParam && std::abs(gainParam->convertFrom0to1(.15f)-4.f)<.01f);
+    REQUIRE(std::abs(gainParam->convertTo0to1(4.f)-.15f)<.001f);
+    // Construct a pre-v0.10 state. APVTS stores denormalised gain values;
+    // old 1.5 must migrate to new 4.0, with its old normalised automation.
+    auto legacyXml=juce::AudioProcessor::getXmlFromBinary(state.getData(),static_cast<int>(state.getSize()));
+    REQUIRE(legacyXml);
+    auto legacyTree=juce::ValueTree::fromXml(*legacyXml);
+    legacyTree.removeProperty("gainTaperVersion",nullptr);
+    auto legacyGain=legacyTree.getChildWithProperty("id","gain");
+    REQUIRE(legacyGain.isValid());
+    legacyGain.setProperty("value",1.5f,nullptr);
+    juce::MemoryBlock legacyState;
+    auto legacyStateXml=legacyTree.createXml();
+    REQUIRE(legacyStateXml);
+    juce::AudioProcessor::copyXmlToBinary(*legacyStateXml,legacyState);
+    p->setStateInformation(legacyState.getData(),static_cast<int>(legacyState.getSize()));
+    REQUIRE(std::abs(gainParam->convertFrom0to1(gainParam->getValue())-4.f)<.01f);
+    REQUIRE(std::abs(gainParam->getValue()-.15f)<.001f);
+    juce::MemoryBlock newGainState;
+    p->getStateInformation(newGainState);
+    params[1]->setValueNotifyingHost(.9f);
+    p->setStateInformation(newGainState.getData(),static_cast<int>(newGainState.getSize()));
+    REQUIRE(std::abs(gainParam->convertFrom0to1(gainParam->getValue())-4.f)<.01f);
+    p->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
     for(double sr:{44100.,48000.,96000.}) {
         p->prepareToPlay(sr,128);juce::AudioBuffer<float> buffer(2,128);juce::MidiBuffer midi;
         float peak=0.f;
@@ -53,6 +78,14 @@ int main(int argc,char** argv) {
     auto editor=std::unique_ptr<juce::AudioProcessorEditor>(p->createEditor());
     REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==628);
     REQUIRE(editor->getNumChildComponents()>=9);
+    auto* gainDial=dynamic_cast<juce::Slider*>(editor->findChildWithID("gain"));
+    REQUIRE(gainDial);
+    // Four really occupies 40% of the physical arc, not the legacy 15%.
+    REQUIRE(std::abs(gainDial->valueToProportionOfLength(4.)-.4)<.001);
+    REQUIRE(std::abs(gainDial->proportionOfLengthToValue(.4)-4.)<.01);
+    gainDial->setValue(4.,juce::sendNotificationSync);
+    REQUIRE(std::abs(gainParam->getValue()-.15f)<.001f);
+    p->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
     auto* route=dynamic_cast<juce::Button*>(editor->findChildWithID("reverbAfter"));
     REQUIRE(route && !route->getToggleState());
     route->setToggleState(true,juce::sendNotificationSync);

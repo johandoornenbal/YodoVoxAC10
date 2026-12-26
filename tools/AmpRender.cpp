@@ -8,7 +8,7 @@
 // Offline renderer consumed by compare_capture.py. IEEE float32 LE streams.
 int main(int argc,char** argv) {
     if(argc!=12 && argc!=13) {
-        std::cerr<<"Usage: amp_render input.f32 output.f32 rate input_dB gain bass treble master reverb output_dB cab_0_or_1 [tight_0_or_1]\n";return 2;
+        std::cerr<<"Usage: amp_render input.f32 output.f32 rate input_dB gain_v0.10 bass treble master reverb output_dB cab_0_or_1 [tight_0_or_1]\n";return 2;
     }
     try {
         double rate=std::stod(argv[3]);

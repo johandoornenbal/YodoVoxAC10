@@ -1,4 +1,4 @@
-# v0.8 clean and edge voicing
+# v0.10 clean and edge voicing
 
 The target is the playing experience of a small British combo; prioritise dynamic clean sounds and the breakup threshold rather than high gain.
 
@@ -14,7 +14,7 @@ The amplifier approximation is not a circuit solver. The two nonlinear curves, s
 
 ## Gain and voicing
 
-Drive follows 1.5 + 3x + 53x² for normalised Gain x. Between drive multipliers 6 and 17 the preamp bias and envelope feedback increase smoothly. The same transition shifts post-stage emphasis from 3.9 kHz toward 2.05 kHz. Both filters stay active to prevent stale state during automation. Bass boost increases with drive while lower Bass settings keep the attack lean. The cabinet has a mild midrange cut to avoid stacking the old presence boost on the new contour.
+The v0.10 dial maps position g (0–10) onto the previous normalised gain x = (g/10)^2.070434545. Drive then follows the unchanged curve 1.5 + 3x + 53x². A new dial position of 4.0 thus gives the same drive as legacy 1.5; the endpoints and captured preset voicings are unchanged. Between drive multipliers 6 and 17 the preamp bias and envelope feedback increase smoothly. The same transition shifts post-stage emphasis from 3.9 kHz toward 2.05 kHz. Both filters stay active to prevent stale state during automation. Bass boost increases with drive while lower Bass settings keep the attack lean. The cabinet has a mild midrange cut to avoid stacking the old presence boost on the new contour.
 
 The envelope follows rectified interstage amplitude with an 18 Hz one-pole filter (about 9 ms). This is a playing-response approximation. The model does not identify individual physical causes of compression.
 

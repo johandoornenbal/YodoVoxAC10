@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a local, authorized NAM capture against the v0.1 analytic amplifier.
+"""Compare a local, authorized NAM capture against the analytic amplifier (v0.10 gain dial).
 No downloads. The NAM Core render command is supplied by the user.
 """
 import argparse
@@ -13,6 +13,11 @@ from scipy.optimize import least_squares
 
 FREQUENCIES = (100, 220, 440, 880, 1760, 3520)
 LEVELS = (-32, -20, -12)  # sine peak in dBFS
+GAIN_TAPER_EXPONENT = 2.070434545
+
+def gain_dial_from_legacy(gain):
+    return 10 * (max(0, min(10, gain)) / 10) ** (1 / GAIN_TAPER_EXPONENT)
+
 SETUPS = {
     "tight": [0, 4.1, 5, 5, 5.5, -11],
     "clean": [0, 1.1, 4.6, 5.7, 4.0, -2],
@@ -21,6 +26,8 @@ SETUPS = {
     "warm-edge": [0, 4.3, 8.5, 5.4, 4.1, -10],
     "crunch": [0, 8.0, 3.7, 5.2, 6.6, -12],
 }
+for setup in SETUPS.values():
+    setup[1] = gain_dial_from_legacy(setup[1])
 NAMES = ("input_db", "gain", "bass", "treble", "master", "output_db")
 
 def probes(rate):
@@ -116,7 +123,7 @@ def main():
         if args.fit:
             # Keep input calibration fixed; otherwise input trim and gain are degenerate.
             # Focus search on the low-to-medium drive region unless crunch is requested.
-            hi_gain=10 if args.preset=="crunch" else 7
+            hi_gain=10 if args.preset=="crunch" else gain_dial_from_legacy(7)
             def full(x): return np.r_[baseline[0],x]
             fit=least_squares(lambda x: objective(reference,calculate(full(x))),
                               baseline[1:],bounds=([0,0,0,0,-24],[hi_gain,10,10,10,6]),

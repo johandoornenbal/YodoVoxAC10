@@ -38,6 +38,25 @@ float harmonics(const std::vector<float>& v,double sr,int hz) {
     return static_cast<float>(std::sqrt(sum)/mag(1));
 }
 int main() try {
+    // New dial gives the player a wider physical range for clean/edge,
+    // without changing the existing drive circuit or its endpoints.
+    check(std::abs(yodo::legacyGainFromDial(4.f)-1.5f)<1.e-5f,"new gain 4 anchor");
+    check(std::abs(yodo::gainDialFromLegacy(1.5f)-4.f)<1.e-5f,"legacy gain 1.5 anchor");
+    check(yodo::legacyGainFromDial(0.f)==0.f && yodo::legacyGainFromDial(10.f)==10.f,"gain endpoints");
+    float lastGain=-1.f;
+    for(int i=0;i<=100;++i) {
+        const float dial=i*.1f;
+        const float legacy=yodo::legacyGainFromDial(dial);
+        check(legacy>lastGain,"gain taper not monotonic");
+        if(dial>0.f && dial<10.f) check(legacy<dial,"gain not gentler");
+        check(std::abs(yodo::gainDialFromLegacy(legacy)-dial)<3.e-5f,"gain taper round trip");
+        lastGain=legacy;
+    }
+    const std::array<float,6> oldPresetGain{1.1f,2.4f,4.1f,4.3f,8.f,4.1f};
+    for(size_t i=0;i<oldPresetGain.size();++i)
+        check(std::abs(yodo::legacyGainFromDial(yodo::presets[i].controls.gain)-oldPresetGain[i])<1.e-5f,
+              "factory gain changed");
+    check(std::abs(yodo::legacyGainFromDial(yodo::Controls{}.gain)-2.4f)<1.e-5f,"default gain changed");
     // Compare the dry voicings at equal digital input, independent of output trims.
     auto probe=[](int preset,float db,int hz) {
         auto controls=yodo::presets[preset].controls;

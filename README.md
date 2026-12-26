@@ -4,9 +4,11 @@ A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime
 
 ![YodoVoxAC10 v0.8 editor (before the new routing tumbler and IR level control)](docs/images/editor.png)
 
-**Version 0.9 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+**Version 0.10 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
 
-## Playing v0.9
+## Playing v0.10
+
+The Gain dial now has a much gentler taper. Old Gain 1.5 is new Gain 4.0; old Chime (2.4) is about 5.0. The factory presets and older saved settings are translated to the new dial scale, and normalized host automation retains its previous meaning. Maximum gain is unchanged.
 
 Start with **Chime** at zero input trim. Pick quietly, then strum hard. If chords break up too early, back off Input or switch to **Glassy clean**. For a leaner attack try **Just breaking**. **Warm edge** feeds more bass into the preamp and uses less Master. Match listening levels with Output before judging the difference.
 
@@ -54,7 +56,7 @@ Use a mono guitar DI or a stereo recorded signal. Set the interface to instrumen
 | Control | Function |
 |---|---|
 | Input | ±18 dB trim before the amp. Start at 0 dB. |
-| Gain | Low end emphasizes clean chime; middle opens into breakup. |
+| Gain | Extended low-drive range: 4.0 now equals 1.5 on the pre-v0.10 dial; maximum drive is unchanged. |
 | Bass / Treble | Broad frequency shaping before the nonlinear stages. |
 | Master | Drives the power-stage approximation; unlike Output, it changes the sound. |
 | Reverb | Room ambience before or after the cabinet, off at zero. |

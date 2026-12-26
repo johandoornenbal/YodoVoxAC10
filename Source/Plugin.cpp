@@ -15,7 +15,7 @@ using juce::String;
 struct KnobSpec { const char* id; const char* name; float min, max, initial; const char* suffix; };
 constexpr std::array<KnobSpec,7> knobs {{
     {"input","INPUT",-18.f,18.f,0.f," dB"},
-    {"gain","GAIN",0.f,10.f,2.4f,""},
+    {"gain","GAIN",0.f,10.f,yodo::defaultGain,""},
     {"bass","BASS",0.f,10.f,4.5f,""},
     {"treble","TREBLE",0.f,10.f,5.5f,""},
     {"master","MASTER",0.f,10.f,4.5f,""},
@@ -24,10 +24,14 @@ constexpr std::array<KnobSpec,7> knobs {{
 }};
 AudioProcessorValueTreeState::ParameterLayout makeLayout() {
     AudioProcessorValueTreeState::ParameterLayout l;
-    for(const auto& k:knobs)
+    for(const auto& k:knobs) {
+        // Preserve the host-normalised gain value used by existing automation.
+        // Our editor presents the new, linear 0..10 dial independently.
+        auto range=juce::NormalisableRange<float>(k.min,k.max,.01f);
+        if(String(k.id)=="gain") range.skew=yodo::gainTaperExponent;
         l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{k.id,1},k.name,
-             juce::NormalisableRange<float>(k.min,k.max,.01f),k.initial,
-             juce::AudioParameterFloatAttributes().withLabel(k.suffix)));
+             range,k.initial,juce::AudioParameterFloatAttributes().withLabel(k.suffix)));
+    }
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"cabinet",1},"Cabinet",true));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"tight",2},"Tight edge",false));
     l.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{"woodSelect",3},"WoodenChest Select",0,16,0));
@@ -110,6 +114,7 @@ public:
     }
     void getStateInformation(juce::MemoryBlock& b) override {
         auto tree=state.copyState();
+        tree.setProperty("gainTaperVersion",2,nullptr);
         ir.save(tree);
         if(auto xml=tree.createXml())copyXmlToBinary(*xml,b);
     }
@@ -126,6 +131,14 @@ public:
                     level.setProperty("value",0.f,nullptr);
                     tree.appendChild(level,nullptr);
                 }
+                // APVTS stores denormalised values. Translate pre-v0.10
+                // states once; new saves are explicitly marked above.
+                if(int(tree.getProperty("gainTaperVersion",1))<2) {
+                    auto gain=tree.getChildWithProperty("id","gain");
+                    if(gain.isValid() && gain.hasProperty("value"))
+                        gain.setProperty("value",yodo::gainDialFromLegacy(float(gain["value"])),nullptr);
+                }
+                tree.setProperty("gainTaperVersion",2,nullptr);
                 state.replaceState(tree);
             }
     }
@@ -249,6 +262,7 @@ public:
         for(std::size_t i=0;i<knobs.size();++i) {
             auto& s=dials[i];
             s.setName(knobs[i].name);
+            s.setComponentID(knobs[i].id);
             s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             s.setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);
             s.setTextBoxStyle(juce::Slider::TextBoxBelow,false,78,25);
@@ -257,6 +271,11 @@ public:
             s.setDoubleClickReturnValue(true,knobs[i].initial);
             addAndMakeVisible(s);
             dialAttachments[i]=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.state,knobs[i].id,s);
+            // The attachment copies the host-oriented skew. Deliberately
+            // restore a linear physical arc, while the attachment continues
+            // to send the compatible host-normalised automation values.
+            if(String(knobs[i].id)=="gain")
+                s.setNormalisableRange(juce::NormalisableRange<double>(0.,10.,.01));
         }
         preset.setComponentID("preset");
         addAndMakeVisible(preset);
@@ -392,7 +411,7 @@ public:
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.9",650,348,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  v0.10",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,524,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,524,134,5,2);
     }
