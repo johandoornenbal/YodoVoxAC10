@@ -1,4 +1,5 @@
 #include "AmpEngine.h"
+#include "WoodenChest.h"
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -64,6 +65,26 @@ int main() try {
     check(tightTHD>.065f && tightTHD<.10f,"tight breakup threshold");
     check(growth(5)>10 && growth(5)<13,"tight dynamic range");
     check(relative(5,80)<.30f && relative(5,4000)<2.f,"tight frequency balance");
+    for(double rate:{44100.,48000.,96000.,192000.}) {
+        yodo::WoodenChest chest{};
+        for(int room=0;room<=16;++room) {
+            auto dry=signal(rate,.15f,8192);
+            auto run=[&](double mix,int stride) {
+                auto left=dry,right=dry;
+                chest.prepare(rate,mix,.5);
+                for(int i=0;i<8192;i+=stride)
+                    chest.process(left.data()+i,right.data()+i,std::min(stride,8192-i),room,mix,.5);
+                return left;
+            };
+            check(run(0.,128)==dry,"WoodenChest bypass");
+            auto wet=run(1.,8192),blend=run(.08,127);
+            check(rms(wet)>.0001f && wet!=dry,"WoodenChest wet signal");
+            for(size_t i=0;i<dry.size();++i)
+                check(std::abs(blend[i]-(dry[i]*.92f+wet[i]*.08f))<1.e-6f,"WoodenChest mix");
+            chest.process(dry.data(),nullptr,8192,(room+1)%17,1.,1.);
+            check(std::all_of(dry.begin(),dry.end(),[](float v){return std::isfinite(v);}),"mono room switch");
+        }
+    }
     yodo::Oversampler os;os.reset();
     std::array<float,80> impulse{};
     for(std::size_t i=0;i<impulse.size();++i)impulse[i]=os.tick(i==0?1.f:0.f,[](float x){return x;});

@@ -11,15 +11,19 @@ int main(int argc,char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
     REQUIRE(p && p->hasEditor() && p->getLatencySamples()==16);
-    REQUIRE(p->getParameters().size()==9);
+    REQUIRE(p->getParameters().size()==12);
     auto params=p->getParameters();
     REQUIRE(params[8]->getValue()==0.f);
+    REQUIRE(params[11]->getValue()==0.f);
+    params[11]->setValueNotifyingHost(.08f);
     params[8]->setValueNotifyingHost(1.f);
     params[1]->setValueNotifyingHost(.43f);
     juce::MemoryBlock state;p->getStateInformation(state);REQUIRE(state.getSize()>0);
+    params[11]->setValueNotifyingHost(0.f);
     params[8]->setValueNotifyingHost(0.f);
     params[1]->setValueNotifyingHost(.9f);p->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
     REQUIRE(params[8]->getValue()==1.f);
+    REQUIRE(std::abs(params[11]->getValue()-.08f)<.001f);
     REQUIRE(std::abs(params[1]->getValue()-.43f)<.002f);
     for(double sr:{44100.,48000.,96000.}) {
         p->prepareToPlay(sr,128);juce::AudioBuffer<float> buffer(2,128);juce::MidiBuffer midi;
@@ -37,7 +41,7 @@ int main(int argc,char** argv) {
     }
     // Editor creation and destruction on the JUCE message thread.
     auto editor=std::unique_ptr<juce::AudioProcessorEditor>(p->createEditor());
-    REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==410);
+    REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==554);
     REQUIRE(editor->getNumChildComponents()>=9);
     if(argc==2) {
         auto* menu=editor->findChildWithID("preset");

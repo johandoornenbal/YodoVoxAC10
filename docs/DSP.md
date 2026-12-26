@@ -1,4 +1,4 @@
-# v0.3 clean and edge voicing
+# v0.4 clean and edge voicing
 
 The target is the playing experience of a small British combo; prioritise dynamic clean sounds and the breakup threshold rather than high gain.
 
@@ -27,3 +27,7 @@ Use the tight preset with the offline comparison tool and disable Cabinet for a 
 ## Validation
 
 The stand-alone checks exercise 44.1/48/88.2/96 kHz, oversampling impulse latency and DC gain, block-size invariance, silence, finite output, gain progression (harmonics), bass/treble/cab behaviour, reverb tail and stereo/missing input handling. The JUCE wrapper check exercises parameters, state recall, audio processing and editor creation. Real DAW testing and listening on a Mac still need to happen.
+
+## Post-amp stage
+
+In the plug-in, WoodenChest follows the amp engine including cabinet, room and output trim. The offline amp renderer remains amp-only for calibration. A 15 ms smoother follows linear Mix and Resonance. The stereo network continues running at zero Mix so bringing it in retains recent reflections. Mono uses identical inputs and averages the wet returns. The dry path adds no latency.

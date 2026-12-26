@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "AmpEngine.h"
+#include "WoodenChest.h"
 #include <atomic>
 #include <array>
 #include <memory>
@@ -27,6 +28,14 @@ AudioProcessorValueTreeState::ParameterLayout makeLayout() {
              juce::AudioParameterFloatAttributes().withLabel(k.suffix)));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"cabinet",1},"Cabinet",true));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"tight",2},"Tight edge",false));
+    l.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{"woodSelect",3},"WoodenChest Select",0,16,0));
+    for(auto id:{"woodReso","woodMix"}) {
+        const bool mix=String(id)=="woodMix";
+        l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id,3},
+            mix?"WoodenChest Mix":"WoodenChest Resonance",
+            juce::NormalisableRange<float>(0.f,100.f,.1f),mix?0.f:50.f,
+            juce::AudioParameterFloatAttributes().withLabel("%")));
+    }
     return l;
 }
 
@@ -36,6 +45,9 @@ public:
                           .withOutput("Output",juce::AudioChannelSet::stereo(),true)),
                  state(*this,nullptr,"YodoVoxAC10",makeLayout()) {
         for(std::size_t i=0;i<knobs.size();++i)values[i]=state.getRawParameterValue(knobs[i].id);
+        woodSelect=state.getRawParameterValue("woodSelect");
+        woodMix=state.getRawParameterValue("woodMix");
+        woodReso=state.getRawParameterValue("woodReso");
         tight=state.getRawParameterValue("tight");
         cabinet=state.getRawParameterValue("cabinet");
         setLatencySamples(yodo::AmpEngine::latencySamples);
@@ -63,6 +75,7 @@ public:
     }
     void prepareToPlay(double rate,int) override {
         amp.prepare(rate,controls());
+        chest.prepare(rate,woodMix->load()/100.,woodReso->load()/100.);
         inputPeak.store(0);outputPeak.store(0);
     }
     void releaseResources() override {}
@@ -77,6 +90,8 @@ public:
         inputPeak.store(peak,std::memory_order_relaxed);
         amp.setControls(controls());
         amp.process(buffer.getArrayOfWritePointers(),out,in,n);
+        chest.process(buffer.getWritePointer(0),out>1?buffer.getWritePointer(1):nullptr,n,
+                      static_cast<int>(woodSelect->load()),woodMix->load()/100.,woodReso->load()/100.);
         peak=0.f;
         for(int ch=0;ch<out;++ch)peak=std::max(peak,buffer.getMagnitude(ch,0,n));
         outputPeak.store(peak,std::memory_order_relaxed);
@@ -107,6 +122,8 @@ public:
     std::atomic<float> inputPeak{0},outputPeak{0};
 private:
     yodo::AmpEngine amp;
+    yodo::WoodenChest chest{};
+    std::atomic<float> *woodSelect{}, *woodMix{}, *woodReso{};
     std::array<std::atomic<float>*,7> values{};
     std::atomic<float>* cabinet{};
     std::atomic<float>* tight{};
@@ -196,20 +213,31 @@ public:
         addAndMakeVisible(cabinet);
         cabinet.setButtonText("Cabinet");
         cabAttachment=std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.state,"cabinet",cabinet);
-        setSize(820,410);startTimerHz(30);
+        constexpr std::array ids{"woodSelect","woodReso","woodMix"};
+        for(size_t i=0;i<wood.size();++i) {
+            auto& dial=wood[i];
+            dial.setName(ids[i]);
+            dial.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            dial.setTextBoxStyle(juce::Slider::TextBoxBelow,false,78,22);
+            if(i) dial.setTextValueSuffix(" %");
+            addAndMakeVisible(dial);
+            woodAttachments[i]=std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(proc.state,ids[i],dial);
+        }
+        setSize(820,554);startTimerHz(30);
     }
     ~Editor() override { stopTimer();setLookAndFeel(nullptr); }
     void resized() override {
         preset.setBounds(535,29,253,34);
         const int left=28, step=109;
         for(std::size_t i=0;i<knobs.size();++i)dials[i].setBounds(left+static_cast<int>(i)*step,133,109,117);
+        for(size_t i=0;i<wood.size();++i) wood[i].setBounds(412+static_cast<int>(i)*124,404,120,105);
         tight.setBounds(644,274,144,26);
         cabinet.setBounds(644,300,144,26);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(Colour(bg));
-        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,381,12);
-        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,377,11);
+        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,525,12);
+        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,521,11);
         g.setColour(Colour(teal));g.fillRoundedRectangle(32,26,4,43,2);
         g.setColour(Colour(pale));g.setFont(juce::FontOptions(32.f,juce::Font::bold));g.drawText("Yodo AC10",46,22,360,40,juce::Justification::centredLeft);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.5f));g.drawText("TEN-WATT BRITISH VOICING",47,62,400,19,juce::Justification::centredLeft);
@@ -219,12 +247,25 @@ public:
             g.setColour(Colour(i==1?accent:pale));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
             g.drawText(knobs[i].name,28+static_cast<int>(i)*109,111,109,20,juce::Justification::centred);
         }
+        g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,376,760,140,8);
+        g.setColour(Colour(teal));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
+        g.drawText("02   /   AIRWINDOWS",49,398,320,22,juce::Justification::centredLeft);
+        g.setColour(Colour(pale));g.setFont(juce::FontOptions(27.f,juce::Font::bold));
+        g.drawText("WoodenChest",48,422,320,36,juce::Justification::centredLeft);
+        g.setColour(Colour(muted));g.setFont(juce::FontOptions(14.f));
+        g.drawText("Post-amp room reflections",49,464,335,22,juce::Justification::centredLeft);
+        constexpr std::array labels{"SELECT","RESONANCE","MIX"};
+        g.setFont(juce::FontOptions(13.f,juce::Font::bold));
+        for(int i=0;i<3;++i) {
+            g.setColour(Colour(i==2?accent:pale));
+            g.drawText(labels[static_cast<size_t>(i)],412+i*124,383,120,20,juce::Justification::centred);
+        }
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.3",650,348,140,21,juce::Justification::centredLeft);
-        g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,377,760,5,2);
-        g.setColour(Colour(accent));g.fillRoundedRectangle(30,377,134,5,2);
+        g.drawText("DSP prototype  v0.4",650,348,140,21,juce::Justification::centredLeft);
+        g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,524,760,5,2);
+        g.setColour(Colour(accent));g.fillRoundedRectangle(30,524,134,5,2);
     }
 private:
     void timerCallback() override {
@@ -250,6 +291,8 @@ private:
     DialLook look;
     std::array<juce::Slider,7> dials;
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,7> dialAttachments;
+    std::array<juce::Slider,3> wood;
+    std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,3> woodAttachments;
     juce::ComboBox preset;
     juce::ToggleButton cabinet,tight;
     std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> cabAttachment,tightAttachment;
