@@ -211,7 +211,7 @@ public:
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4× oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  ·  v0.1",650,348,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  ·  v0.2",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,377,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,377,134,5,2);
     }

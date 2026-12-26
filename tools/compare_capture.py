@@ -14,11 +14,11 @@ from scipy.optimize import least_squares
 FREQUENCIES = (100, 220, 440, 880, 1760, 3520)
 LEVELS = (-32, -20, -12)  # sine peak in dBFS
 SETUPS = {
-    "clean": [0, 1.6, 4.6, 6.1, 4.0, -5],
+    "clean": [0, 1.1, 4.6, 5.7, 4.0, -2],
     "chime": [0, 2.4, 4.5, 5.5, 4.5, -6],
-    "edge": [0, 4.1, 4.2, 5.4, 5.5, -8],
-    "warm-edge": [0, 5.4, 5.4, 4.7, 5.7, -9],
-    "crunch": [0, 8.0, 3.7, 5.2, 6.6, -10],
+    "edge": [0, 4.1, 4.2, 5.4, 5.5, -10],
+    "warm-edge": [0, 4.3, 8.5, 5.4, 4.1, -10],
+    "crunch": [0, 8.0, 3.7, 5.2, 6.6, -12],
 }
 NAMES = ("input_db", "gain", "bass", "treble", "master", "output_db")
 

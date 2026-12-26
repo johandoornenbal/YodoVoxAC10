@@ -25,11 +25,11 @@ struct Controls {
 
 struct Preset { const char* name; Controls controls; };
 inline constexpr std::array<Preset, 5> presets {{
-    {"Glassy clean", {0.f, 1.6f, 4.6f, 6.1f, 4.0f, 1.7f, -5.f, true}},
+    {"Glassy clean", {0.f, 1.1f, 4.6f, 5.7f, 4.0f, 1.7f, -2.f, true}},
     {"Chime",        {0.f, 2.4f, 4.5f, 5.5f, 4.5f, 1.5f, -6.f, true}},
-    {"Just breaking",{0.f, 4.1f, 4.2f, 5.4f, 5.5f, 1.2f, -8.f, true}},
-    {"Warm edge",    {0.f, 5.4f, 5.4f, 4.7f, 5.7f, 0.9f, -9.f, true}},
-    {"British crunch",{0.f, 8.0f, 3.7f, 5.2f, 6.6f, 0.7f, -10.f, true}}
+    {"Just breaking",{0.f, 4.1f, 4.2f, 5.4f, 5.5f, 1.2f, -10.f, true}},
+    {"Warm edge",    {0.f, 4.3f, 8.5f, 5.4f, 4.1f, 0.9f, -10.f, true}},
+    {"British crunch",{0.f, 8.0f, 3.7f, 5.2f, 6.6f, 0.7f, -12.f, true}}
 }};
 
 struct Smoother {
@@ -140,34 +140,36 @@ class AmpChannel {
     Oversampler os;
     OnePole inputHP, preLow, bright, interHP, interLow, envelope, postHP;
     OnePole cabHP;
-    Biquad cabBody,cabChime,cabLP,cabLP2;
+    Biquad sparkle, bite, cabBody,cabChime,cabLP,cabLP2;
     Room room;
 public:
     void prepare(double sr,int ch) {
         os.reset(); double fs=sr*4.;
         inputHP.init(37.f,fs);preLow.init(240.f,fs);bright.init(1450.f,fs);
         interHP.init(72.f,fs);interLow.init(6500.f,fs);
-        envelope.init(7.f,fs);postHP.init(22.f,fs);
+        sparkle.peak(3900.f,.85f,12.f,fs);
+        bite.peak(2050.f,.85f,9.f,fs);
+        envelope.init(18.f,fs);postHP.init(22.f,fs);
         cabHP.init(74.f,sr); cabBody.peak(128.f,1.1f,4.0f,sr);
-        cabChime.peak(2150.f,.67f,3.8f,sr);
+        cabChime.peak(2150.f,.67f,-1.5f,sr);
         cabLP.lowpass(5100.f,.84f,sr);cabLP2.lowpass(6500.f,.71f,sr);
         room.prepare(sr,ch);
     }
     float tick(float in,float gain,float bass,float treble,float master,float cab,float verb) noexcept {
+        // Crossfade fixed filters so moving Gain never retunes a live biquad.
+        const float edge=std::clamp((gain-6.f)/11.f,0.f,1.f);
+        const float bias=.14f+.26f*edge;
+        const float rest=std::tanh(bias);
         const float y=os.tick(in,[&](float x) {
             x=inputHP.high(x);
-            float lows=preLow.low(x), highs=x-bright.low(x);
-            // Broad tone-stack style contour; the bright network has more
-            // influence at low gain. Not a traced physical circuit.
-            x=x+(bass-1.f)*lows+(treble-1.f)*highs+.14f*highs;
-            const float p=x*gain;
-            // Shifted triode-style transfer includes even harmonics without
-            // a DC offset at zero; coupling stages remove generated DC.
-            float a=std::tanh(p+.15f)-.14888503f;
-            a=interLow.low(interHP.high(a));
+            const float lows=preLow.low(x), highs=bright.high(x);
+            x+=((bass-1.f)+edge*(std::max(0.f,bass-1.f)-.18f))*lows+(1.65f*treble-1.f)*highs;
+            const float a=interLow.low(interHP.high(std::tanh(x*gain+bias)-rest));
             const float e=envelope.low(std::abs(a)*master);
-            const float b=a*master/(1.f+.42f*e);
-            return postHP.high(.86f*(std::tanh(b-.11f)+.10955847f) + .11f*a);
+            const float b=a*master/(1.f+(.16f+.48f*edge)*e);
+            const float stage=postHP.high(.86f*(std::tanh(b+.10f)-.099667995f)+.11f*a);
+            const float clean=sparkle.tick(stage), pushed=bite.tick(stage);
+            return .36f*(clean+edge*(pushed-clean));
         });
         float c=cabLP2.tick(cabLP.tick(cabChime.tick(cabBody.tick(cabHP.high(y)))));
         float z=y+cab*(c-y);
@@ -180,7 +182,7 @@ class AmpEngine {
     Smoother input,gain,bass,treble,master,reverb,output,cab;
     static float drive(float x) noexcept {
         x=std::clamp(x,0.f,10.f)*.1f;
-        return .72f+8.8f*x*x; // much of the travel is usable low-drive territory
+        return 1.5f+3.f*x+53.f*x*x;
     }
     static float power(float x) noexcept {
         x=std::clamp(x,0.f,10.f)*.1f;

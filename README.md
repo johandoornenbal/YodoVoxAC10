@@ -2,7 +2,13 @@
 
 A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime and soft breakup of a small British ten-watt valve combo. VST3 and AU, with a custom Doornenbal Audio editor.
 
-**Version 0.1 is an original, hand-voiced DSP prototype, not a measured AC10 circuit or a trained NAM model.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+**Version 0.2 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+
+## Playing v0.2
+
+Start with **Chime** at zero input trim. Pick quietly, then strum hard. If chords break up too early, back off Input or switch to **Glassy clean**. For a leaner attack try **Just breaking**. **Warm edge** feeds more bass into the preamp and uses less Master. Match listening levels with Output before judging the difference.
+
+The parameter IDs, ranges and latency are unchanged. Existing sessions recall their settings but will sound different. Keep a copy of v0.1 for exact recall, especially if you previously boosted Input to compensate for low drive.
 
 ## Start here
 
