@@ -4,6 +4,20 @@ A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime
 
 **Version 0.1 is an original, hand-voiced DSP prototype, not a measured AC10 circuit or a trained NAM model.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
 
+## Editor preview
+
+![YodoVoxAC10 v0.3 editor with Tight edge and Cabinet enabled](docs/images/editor.png)
+
+The screenshot shows the [v0.3 development branch](https://github.com/johandoornenbal/YodoVoxAC10/tree/codex/tight-edge-v0.3). Its optional Tight edge setting trims bass before breakup. The main branch still builds v0.1.
+
+## Dial in your guitar
+
+1. **Set the recording level first.** Use the instrument or Hi-Z input. Play your hardest chords and aim for peaks around −12 dBFS as a starting point. Leave the plug-in Input at 0 dB. If the interface clips, turn down its gain.
+2. **Listen to one signal path.** In REAPER, monitor the armed guitar track through the plug-in. Turn off direct monitoring if you also hear the dry guitar. Use Cabinet for headphones or monitors. If you load a speaker IR after the amp, switch Cabinet off.
+3. **Find the clean limit.** Start on Chime with Reverb at zero. Alternate soft single notes and hard chords. Lower Input in 2 dB steps if everything crunches. Raise it in 2 dB steps if hard chords stay completely clean. Try Glassy clean for more headroom.
+4. **Make breakup follow your picking.** Try Just breaking with the guitar volume at 7–8, then open it up for louder passages. Increase Master for more compression. Use Output to match the listening level after changing Gain or Master.
+5. **Fine-tune with a chord.** If the low strings blur together, reduce Bass before increasing Treble. If the pick sounds sharp, lower Treble half a point. Add a little Reverb last and check the OUT meter again.
+
 ## Start here
 
 Use a mono guitar DI or a stereo recorded signal. Set the interface to instrument/Hi-Z and avoid clipping it. Disable REAPER input monitoring on any duplicate dry path.
