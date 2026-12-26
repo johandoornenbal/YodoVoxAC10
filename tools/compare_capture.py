@@ -14,6 +14,7 @@ from scipy.optimize import least_squares
 FREQUENCIES = (100, 220, 440, 880, 1760, 3520)
 LEVELS = (-32, -20, -12)  # sine peak in dBFS
 SETUPS = {
+    "tight": [0, 4.1, 5, 5, 5.5, -11],
     "clean": [0, 1.1, 4.6, 5.7, 4.0, -2],
     "chime": [0, 2.4, 4.5, 5.5, 4.5, -6],
     "edge": [0, 4.1, 4.2, 5.4, 5.5, -10],
@@ -100,6 +101,8 @@ def main():
         def calculate(x):
             inp,gain,bass,treble,master,out=x
             values=[args.rate,inp,gain,bass,treble,master,0,out,cabinet]
+            if args.preset=="tight":
+                values.append(1)
             subprocess.run([str(args.amp_render.resolve()),str(root/"probe.f32"),str(root/"candidate.f32"),
                             *map(str,values)],check=True)
             data=np.fromfile(root/"candidate.f32",dtype="<f4")

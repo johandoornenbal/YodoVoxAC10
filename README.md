@@ -2,15 +2,27 @@
 
 A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime and soft breakup of a small British ten-watt valve combo. VST3 and AU, with a custom Doornenbal Audio editor.
 
-**Version 0.2 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+![YodoVoxAC10 plug-in editor with Tight edge and Cabinet enabled](docs/images/editor.png)
 
-## Playing v0.2
+**Version 0.3 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+
+## Playing v0.3
 
 Start with **Chime** at zero input trim. Pick quietly, then strum hard. If chords break up too early, back off Input or switch to **Glassy clean**. For a leaner attack try **Just breaking**. **Warm edge** feeds more bass into the preamp and uses less Master. Match listening levels with Output before judging the difference.
 
-The parameter IDs, ranges and latency are unchanged. Existing sessions recall their settings but will sound different. Keep a copy of v0.1 for exact recall, especially if you previously boosted Input to compensate for low drive.
+Try **Tight edge** for a lean low end and a softer upper-mid peak. The preset turns Cabinet on for monitoring. Switch Cabinet off when feeding an external speaker IR. The Tight edge switch works with any knob settings.
 
-## Start here
+The new switch defaults off. The five v0.2 tones, existing parameter IDs and 16-sample latency are preserved. Keep a copy of v0.1 for exact recall, especially if you previously boosted Input to compensate for low drive.
+
+## Dial in your guitar
+
+1. **Set the recording level first.** Use the instrument or Hi-Z input. Play your hardest chords and aim for peaks around −12 dBFS as a starting point. Leave the plug-in Input at 0 dB. If the interface clips, turn down its gain.
+2. **Listen to one signal path.** In REAPER, monitor the armed guitar track through the plug-in. Turn off direct monitoring if you also hear the dry guitar. Use Cabinet for headphones or monitors. If you load a speaker IR after the amp, switch Cabinet off.
+3. **Find the clean limit.** Start on Chime with Reverb at zero. Alternate soft single notes and hard chords. Lower Input in 2 dB steps if everything crunches. Raise it in 2 dB steps if hard chords stay completely clean. Try Glassy clean for more headroom.
+4. **Make breakup follow your picking.** Try Just breaking with the guitar volume at 7–8, then open it up for louder passages. Increase Master for more compression. Use Output to match the listening level after changing Gain or Master.
+5. **Fine-tune with a chord.** If the low strings blur together, reduce Bass before increasing Treble. If the pick sounds sharp, lower Treble half a point. Add a little Reverb last and check the OUT meter again.
+
+## Controls
 
 Use a mono guitar DI or a stereo recorded signal. Set the interface to instrument/Hi-Z and avoid clipping it. Disable REAPER input monitoring on any duplicate dry path.
 
@@ -22,9 +34,10 @@ Use a mono guitar DI or a stereo recorded signal. Set the interface to instrumen
 | Master | Drives the power-stage approximation; unlike Output, it changes the sound. |
 | Reverb | Post-cabinet room ambience, off at zero. |
 | Output | Independent post-amp level; turn down if OUT reaches 0 dBFS. |
+| Tight edge | Tightens bass before breakup and reduces asymmetric distortion. |
 | Cabinet | Bypass the synthesized speaker contour for external IRs/cab simulation. |
 
-The five factory tones are actions in the drop-down, from **Glassy clean** and **Chime** through **Just breaking**, **Warm edge** and **British crunch**. They update every control and are automatable. Custom knob positions are remembered in the DAW project. Double-click a knob to reset it, or type the value in its box.
+The six factory tones are actions in the drop-down, from **Glassy clean** and **Chime** through **Just breaking**, **Warm edge** **British crunch** and **Tight edge**. They update every control and are automatable. Custom knob positions are remembered in the DAW project. Double-click a knob to reset it, or type the value in its box.
 
 Input meter shows the incoming signal before Input trim; output meter shows the final signal. Let your loudest strums remain comfortably below 0 dBFS on both meters. The amp stage uses fixed 4× oversampling with 16 samples of reported latency (about 0.33 ms at 48 kHz), not including interface/DAW buffering. Cabinet ON uses a synthesized filter, not an actual speaker IR. Reverb is an original simple digital room.
 

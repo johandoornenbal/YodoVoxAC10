@@ -21,15 +21,17 @@ struct Controls {
     float reverb = 1.5f;
     float output = -6.f;    // independent post-amp dB
     bool cabinet = true;
+    bool tight = false;
 };
 
 struct Preset { const char* name; Controls controls; };
-inline constexpr std::array<Preset, 5> presets {{
+inline constexpr std::array<Preset, 6> presets {{
     {"Glassy clean", {0.f, 1.1f, 4.6f, 5.7f, 4.0f, 1.7f, -2.f, true}},
     {"Chime",        {0.f, 2.4f, 4.5f, 5.5f, 4.5f, 1.5f, -6.f, true}},
     {"Just breaking",{0.f, 4.1f, 4.2f, 5.4f, 5.5f, 1.2f, -10.f, true}},
     {"Warm edge",    {0.f, 4.3f, 8.5f, 5.4f, 4.1f, 0.9f, -10.f, true}},
-    {"British crunch",{0.f, 8.0f, 3.7f, 5.2f, 6.6f, 0.7f, -12.f, true}}
+    {"British crunch",{0.f, 8.0f, 3.7f, 5.2f, 6.6f, 0.7f, -12.f, true}},
+    {"Tight edge",   {0.f, 4.1f, 5.f, 5.f, 5.5f, 0.8f, -11.f, true, true}}
 }};
 
 struct Smoother {
@@ -49,6 +51,10 @@ struct Biquad {
     float b0=1.f,b1{},b2{},a1{},a2{},z1{},z2{};
     void set(float nb0,float nb1,float nb2,float na0,float na1,float na2) {
         b0=nb0/na0; b1=nb1/na0; b2=nb2/na0; a1=na1/na0; a2=na2/na0; z1=z2=0.f;
+    }
+    void highpass(float hz,float q,double sr) {
+        float w=2.f*pi*hz/static_cast<float>(sr), c=std::cos(w), a=std::sin(w)/(2.f*q);
+        set((1+c)*.5f,-1-c,(1+c)*.5f,1+a,-2*c,1-a);
     }
     void lowpass(float hz,float q,double sr) {
         float w=2.f*pi*hz/static_cast<float>(sr), c=std::cos(w), a=std::sin(w)/(2.f*q);
@@ -139,14 +145,16 @@ public:
 class AmpChannel {
     Oversampler os;
     OnePole inputHP, preLow, bright, interHP, interLow, envelope, postHP;
-    OnePole cabHP;
-    Biquad sparkle, bite, cabBody,cabChime,cabLP,cabLP2;
+    OnePole cabHP, air;
+    Biquad tightHP, sparkle, bite, cabBody,cabChime,cabLP,cabLP2;
     Room room;
 public:
     void prepare(double sr,int ch) {
         os.reset(); double fs=sr*4.;
         inputHP.init(37.f,fs);preLow.init(240.f,fs);bright.init(1450.f,fs);
         interHP.init(72.f,fs);interLow.init(6500.f,fs);
+        tightHP.highpass(128.f,.63f,fs);
+        air.init(6200.f,fs);
         sparkle.peak(3900.f,.85f,12.f,fs);
         bite.peak(2050.f,.85f,9.f,fs);
         envelope.init(18.f,fs);postHP.init(22.f,fs);
@@ -155,21 +163,26 @@ public:
         cabLP.lowpass(5100.f,.84f,sr);cabLP2.lowpass(6500.f,.71f,sr);
         room.prepare(sr,ch);
     }
-    float tick(float in,float gain,float bass,float treble,float master,float cab,float verb) noexcept {
+    float tick(float in,float gain,float bass,float treble,float master,float cab,float verb,float tight) noexcept {
         // Crossfade fixed filters so moving Gain never retunes a live biquad.
         const float edge=std::clamp((gain-6.f)/11.f,0.f,1.f);
-        const float bias=.14f+.26f*edge;
+        const float bias=(.14f+.26f*edge)*(1.f-tight)+.035f*tight;
+        const float offset=.10f*(1.f-tight);
+        const float zero=tight==0.f ? .099667995f : std::tanh(offset);
         const float rest=std::tanh(bias);
         const float y=os.tick(in,[&](float x) {
             x=inputHP.high(x);
+            const float filtered=tightHP.tick(x);
+            x+=tight*(.96f*filtered-x);
             const float lows=preLow.low(x), highs=bright.high(x);
             x+=((bass-1.f)+edge*(std::max(0.f,bass-1.f)-.18f))*lows+(1.65f*treble-1.f)*highs;
-            const float a=interLow.low(interHP.high(std::tanh(x*gain+bias)-rest));
+            const float a=interLow.low(interHP.high(std::tanh(x*gain*(1.f+.20f*tight)+bias)-rest));
             const float e=envelope.low(std::abs(a)*master);
-            const float b=a*master/(1.f+(.16f+.48f*edge)*e);
-            const float stage=postHP.high(.86f*(std::tanh(b+.10f)-.099667995f)+.11f*a);
+            const float b=a*master/(1.f+(.16f+.48f*edge+.12f*tight)*e);
+            const float stage=postHP.high(.86f*(std::tanh(b+offset)-zero)+.11f*a);
             const float clean=sparkle.tick(stage), pushed=bite.tick(stage);
-            return .36f*(clean+edge*(pushed-clean));
+            const float direct=stage+.96f*air.high(stage);
+            return .36f*(clean+edge*(pushed-clean))*(1.f-tight)+.48f*direct*tight;
         });
         float c=cabLP2.tick(cabLP.tick(cabChime.tick(cabBody.tick(cabHP.high(y)))));
         float z=y+cab*(c-y);
@@ -179,7 +192,7 @@ public:
 
 class AmpEngine {
     std::array<AmpChannel,2> channel;
-    Smoother input,gain,bass,treble,master,reverb,output,cab;
+    Smoother input,gain,bass,treble,master,reverb,output,cab,tightMode;
     static float drive(float x) noexcept {
         x=std::clamp(x,0.f,10.f)*.1f;
         return 1.5f+3.f*x+53.f*x*x;
@@ -196,21 +209,21 @@ public:
         for(int i=0;i<2;++i)channel[static_cast<std::size_t>(i)].prepare(sr,i);
         input.reset(dbGain(c.input),sr); gain.reset(drive(c.gain),sr);
         bass.reset(tone(c.bass),sr);treble.reset(tone(c.treble),sr);master.reset(power(c.master),sr);
-        reverb.reset(wet(c.reverb),sr);output.reset(dbGain(c.output),sr);cab.reset(c.cabinet?1.f:0.f,sr);
+        reverb.reset(wet(c.reverb),sr);output.reset(dbGain(c.output),sr);cab.reset(c.cabinet?1.f:0.f,sr);tightMode.reset(c.tight?1.f:0.f,sr);
     }
     void setControls(Controls c) noexcept {
         input.target=dbGain(c.input);gain.target=drive(c.gain);bass.target=tone(c.bass);treble.target=tone(c.treble);
-        master.target=power(c.master);reverb.target=wet(c.reverb);output.target=dbGain(c.output);cab.target=c.cabinet?1.f:0.f;
+        master.target=power(c.master);reverb.target=wet(c.reverb);output.target=dbGain(c.output);cab.target=c.cabinet?1.f:0.f;tightMode.target=c.tight?1.f:0.f;
     }
     // Process mono, stereo or mono -> stereo without allocation, locking or file access.
     void process(float* const* outputs,int outChannels,int inChannels,int n) noexcept {
         for(int i=0;i<n;++i) {
             float in=input.tick(),g=gain.tick(),b=bass.tick(),t=treble.tick(),m=master.tick(),
-                  wetMix=reverb.tick(),o=output.tick(),c=cab.tick();
+                  wetMix=reverb.tick(),o=output.tick(),c=cab.tick(),tight=tightMode.tick();
             const float l=std::clamp(finite(outputs[0][i])*in,-16.f,16.f);
             const float r=inChannels>1?std::clamp(finite(outputs[1][i])*in,-16.f,16.f):l;
-            outputs[0][i]=channel[0].tick(l,g,b,t,m,c,wetMix)*o;
-            if(outChannels>1)outputs[1][i]=channel[1].tick(r,g,b,t,m,c,wetMix)*o;
+            outputs[0][i]=channel[0].tick(l,g,b,t,m,c,wetMix,tight)*o;
+            if(outChannels>1)outputs[1][i]=channel[1].tick(r,g,b,t,m,c,wetMix,tight)*o;
         }
     }
 };

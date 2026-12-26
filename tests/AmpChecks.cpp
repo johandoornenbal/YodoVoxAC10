@@ -60,6 +60,10 @@ int main() try {
     };
     check(relative(1,4000)>4 && relative(1,4000)<6,"chime presence");
     check(relative(3,80)>1.7f*relative(2,80),"warm edge bass contrast");
+    const float tightTHD=harmonics(probe(5,-24,500),48000.,500);
+    check(tightTHD>.065f && tightTHD<.10f,"tight breakup threshold");
+    check(growth(5)>10 && growth(5)<13,"tight dynamic range");
+    check(relative(5,80)<.30f && relative(5,4000)<2.f,"tight frequency balance");
     yodo::Oversampler os;os.reset();
     std::array<float,80> impulse{};
     for(std::size_t i=0;i<impulse.size();++i)impulse[i]=os.tick(i==0?1.f:0.f,[](float x){return x;});
