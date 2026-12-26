@@ -37,6 +37,7 @@ AudioProcessorValueTreeState::ParameterLayout makeLayout() {
             juce::NormalisableRange<float>(0.f,100.f,.1f),mix?0.f:50.f,
             juce::AudioParameterFloatAttributes().withLabel("%")));
     }
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"reverbAfter",4},"Reverb after cabinet",false));
     return l;
 }
 
@@ -49,6 +50,7 @@ public:
         woodSelect=state.getRawParameterValue("woodSelect");
         woodMix=state.getRawParameterValue("woodMix");
         woodReso=state.getRawParameterValue("woodReso");
+        reverbAfter=state.getRawParameterValue("reverbAfter");
         tight=state.getRawParameterValue("tight");
         cabinet=state.getRawParameterValue("cabinet");
         setLatencySamples(yodo::AmpEngine::latencySamples);
@@ -72,7 +74,7 @@ public:
     }
     yodo::Controls controls() const noexcept {
         return {values[0]->load(),values[1]->load(),values[2]->load(),values[3]->load(),
-                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f};
+                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f,reverbAfter->load()>.5f};
     }
     void prepareToPlay(double rate,int) override {
         amp.prepare(rate,controls());
@@ -138,6 +140,7 @@ private:
     std::array<std::atomic<float>*,7> values{};
     std::atomic<float>* cabinet{};
     std::atomic<float>* tight{};
+    std::atomic<float>* reverbAfter{};
 };
 
 constexpr auto bg=0xff171b1b;
@@ -218,6 +221,13 @@ public:
                 preset.setSelectedId(0,juce::dontSendNotification);
             }
         };
+        addAndMakeVisible(route);
+        route.setComponentID("reverbAfter");
+        route.setClickingTogglesState(true);
+        route.setColour(juce::TextButton::buttonOnColourId,Colour(teal));
+        route.setColour(juce::TextButton::textColourOnId,Colour(bg));
+        route.onStateChange=[this]{route.setButtonText(route.getToggleState()?"After cab":"Before cab");};
+        routeAttachment=std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.state,"reverbAfter",route);
         addAndMakeVisible(tight);
         tight.setButtonText("Tight edge");
         tightAttachment=std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.state,"tight",tight);
@@ -254,7 +264,7 @@ public:
                 });
         };
         refreshCabinet();
-        setSize(820,610);startTimerHz(30);
+        setSize(820,628);startTimerHz(30);
     }
     bool isInterestedInFileDrag(const juce::StringArray& files) override {
         return files.size()==1 && juce::File(files[0]).hasFileExtension("wav;aif;aiff;flac");
@@ -264,32 +274,33 @@ public:
     }
     ~Editor() override { stopTimer();setLookAndFeel(nullptr); }
     void resized() override {
-        source.setBounds(144,279,345,32);
-        previousIR.setBounds(497,279,91,32);nextIR.setBounds(594,279,74,32);
-        loadIR.setBounds(678,279,100,32);
+        route.setBounds(581,253,93,22);
+        source.setBounds(144,297,345,32);
+        previousIR.setBounds(497,297,91,32);nextIR.setBounds(594,297,74,32);
+        loadIR.setBounds(678,297,100,32);
         preset.setBounds(535,29,253,34);
         const int left=28, step=109;
         for(std::size_t i=0;i<knobs.size();++i)dials[i].setBounds(left+static_cast<int>(i)*step,133,109,117);
-        for(size_t i=0;i<wood.size();++i) wood[i].setBounds(412+static_cast<int>(i)*124,460,120,105);
-        tight.setBounds(644,330,144,26);
-        cabinet.setBounds(644,356,144,26);
+        for(size_t i=0;i<wood.size();++i) wood[i].setBounds(412+static_cast<int>(i)*124,478,120,105);
+        tight.setBounds(644,348,144,26);
+        cabinet.setBounds(644,374,144,26);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(Colour(bg));
-        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,581,12);
-        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,577,11);
+        g.setColour(Colour(0xff303b35));g.fillRoundedRectangle(15,14,790,599,12);
+        g.setColour(Colour(panel));g.fillRoundedRectangle(17,16,786,595,11);
         g.setColour(Colour(teal));g.fillRoundedRectangle(32,26,4,43,2);
         g.setColour(Colour(pale));g.setFont(juce::FontOptions(32.f,juce::Font::bold));g.drawText("Yodo AC10",46,22,360,40,juce::Justification::centredLeft);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.5f));g.drawText("TEN-WATT BRITISH VOICING",47,62,400,19,juce::Justification::centredLeft);
-        g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,99,760,167,8);
-        g.setColour(Colour(0xff68756a));g.drawRoundedRectangle(30,99,760,167,8,1);
+        g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,99,760,185,8);
+        g.setColour(Colour(0xff68756a));g.drawRoundedRectangle(30,99,760,185,8,1);
         for(std::size_t i=0;i<knobs.size();++i) {
             g.setColour(Colour(i==1?accent:pale));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
             g.drawText(knobs[i].name,28+static_cast<int>(i)*109,111,109,20,juce::Justification::centred);
         }
         g.setColour(Colour(teal));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
-        g.drawText("CABINET IR",48,279,115,32,juce::Justification::centredLeft);
-        g.addTransform(juce::AffineTransform::translation(0.f,56.f));
+        g.drawText("CABINET IR",48,297,115,32,juce::Justification::centredLeft);
+        g.addTransform(juce::AffineTransform::translation(0.f,74.f));
         g.setColour(Colour(0xff121917));g.fillRoundedRectangle(30,376,760,140,8);
         g.setColour(Colour(teal));g.setFont(juce::FontOptions(13.f,juce::Font::bold));
         g.drawText("02   /   AIRWINDOWS",49,398,320,22,juce::Justification::centredLeft);
@@ -306,7 +317,7 @@ public:
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.6",650,348,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  v0.7",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,524,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,524,134,5,2);
     }
@@ -350,7 +361,7 @@ private:
         shownIn=std::max(proc.inputPeak.exchange(0.f),shownIn*.84f);
         shownOut=std::max(proc.outputPeak.exchange(0.f),shownOut*.84f);
         refreshCabinet();
-        repaint(30,334,580,89);
+        repaint(30,352,580,89);
     }
     static void meter(juce::Graphics& g,int x,int y,const char* name,float peak) {
         constexpr int width=454;
@@ -378,6 +389,8 @@ private:
     juce::String lastIR;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::ComboBox preset;
+    juce::TextButton route{"Before cab"};
+    std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> routeAttachment;
     juce::ToggleButton cabinet,tight;
     std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> cabAttachment,tightAttachment;
     float shownIn=0.f,shownOut=0.f;

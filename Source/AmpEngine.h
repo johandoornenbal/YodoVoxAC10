@@ -22,6 +22,7 @@ struct Controls {
     float output = -6.f;    // independent post-amp dB
     bool cabinet = true;
     bool tight = false;
+    bool reverbAfter = false;
 };
 
 struct Preset { const char* name; Controls controls; };
@@ -147,7 +148,7 @@ class AmpChannel {
     OnePole inputHP, preLow, bright, interHP, interLow, envelope, postHP;
     OnePole cabHP, air;
     Biquad tightHP, sparkle, bite, cabBody,cabChime,cabLP,cabLP2;
-    Room room;
+    Room room,postRoom;
 public:
     void prepare(double sr,int ch) {
         os.reset(); double fs=sr*4.;
@@ -161,7 +162,7 @@ public:
         cabHP.init(74.f,sr); cabBody.peak(128.f,1.1f,4.0f,sr);
         cabChime.peak(2150.f,.67f,-1.5f,sr);
         cabLP.lowpass(5100.f,.84f,sr);cabLP2.lowpass(6500.f,.71f,sr);
-        room.prepare(sr,ch);
+        room.prepare(sr,ch);postRoom.prepare(sr,ch);
     }
     float tick(float in,float gain,float bass,float treble,float master,float tight) noexcept {
         // Crossfade fixed filters so moving Gain never retunes a live biquad.
@@ -185,7 +186,13 @@ public:
             return .36f*(clean+edge*(pushed-clean))*(1.f-tight)+.48f*direct*tight;
         });
     }
-    float ambience(float y,float verb) noexcept { return y+verb*room.tick(y); }
+    // Ramp the sends independently so an existing tail can decay in place.
+    float ambience(float y,float verb,float after) noexcept {
+        return y+verb*room.tick(y*(1.f-after));
+    }
+    float postAmbience(float y,float verb,float after) noexcept {
+        return y+verb*postRoom.tick(y*after);
+    }
     float finish(float y,float cab,float ir,float mix) noexcept {
         float c=cabLP2.tick(cabLP.tick(cabChime.tick(cabBody.tick(cabHP.high(y)))));
         if(mix>0.f) c+=mix*(ir-c);
@@ -195,7 +202,7 @@ public:
 
 class AmpEngine {
     std::array<AmpChannel,2> channel;
-    Smoother input,gain,bass,treble,master,reverb,output,cab,tightMode;
+    Smoother input,gain,bass,treble,master,reverb,output,cab,tightMode,position;
     static float drive(float x) noexcept {
         x=std::clamp(x,0.f,10.f)*.1f;
         return 1.5f+3.f*x+53.f*x*x;
@@ -212,35 +219,41 @@ public:
         for(int i=0;i<2;++i)channel[static_cast<std::size_t>(i)].prepare(sr,i);
         input.reset(dbGain(c.input),sr); gain.reset(drive(c.gain),sr);
         bass.reset(tone(c.bass),sr);treble.reset(tone(c.treble),sr);master.reset(power(c.master),sr);
+        position.reset(c.reverbAfter?1.f:0.f,sr);
         reverb.reset(wet(c.reverb),sr);output.reset(dbGain(c.output),sr);cab.reset(c.cabinet?1.f:0.f,sr);tightMode.reset(c.tight?1.f:0.f,sr);
     }
     void setControls(Controls c) noexcept {
         input.target=dbGain(c.input);gain.target=drive(c.gain);bass.target=tone(c.bass);treble.target=tone(c.treble);
+        position.target=c.reverbAfter?1.f:0.f;
         master.target=power(c.master);reverb.target=wet(c.reverb);output.target=dbGain(c.output);cab.target=c.cabinet?1.f:0.f;tightMode.target=c.tight?1.f:0.f;
     }
     // Process mono, stereo or mono -> stereo without allocation, locking or file access.
     template<class Cabinet>
     void processWithCabinet(float* const* outputs,int outChannels,int inChannels,int n,Cabinet&& cabinet) noexcept {
         constexpr int capacity=256;
+        float after[capacity],amount[capacity];
         float dry[2][capacity],wetL[capacity],wetR[capacity],mix[capacity];
         float* wetChannels[]={wetL,wetR};
         for(int offset=0;offset<n;offset+=capacity) {
             const int size=std::min(capacity,n-offset);
             for(int i=0;i<size;++i) {
                 const float in=input.tick(),g=gain.tick(),b=bass.tick(),t=treble.tick(),
-                            m=master.tick(),tight=tightMode.tick(),v=reverb.tick();
+                            m=master.tick(),tight=tightMode.tick();
+                amount[i]=reverb.tick();after[i]=position.tick();
                 for(int ch=0;ch<outChannels;++ch) {
                     const float x=std::clamp(finite(outputs[ch%inChannels][offset+i])*in,-16.f,16.f);
                     auto& stage=channel[static_cast<size_t>(ch)];
-                    wetChannels[ch][i]=dry[ch][i]=stage.ambience(stage.tick(x,g,b,t,m,tight),v);
+                    wetChannels[ch][i]=dry[ch][i]=stage.ambience(stage.tick(x,g,b,t,m,tight),amount[i],after[i]);
                 }
             }
             cabinet(wetChannels,outChannels,size,mix);
             for(int i=0;i<size;++i) {
                 const float o=output.tick(),c=cab.tick();
-                for(int ch=0;ch<outChannels;++ch)
-                    outputs[ch][offset+i]=channel[static_cast<size_t>(ch)].finish(
-                        dry[ch][i],c,wetChannels[ch][i],mix[i])*o;
+                for(int ch=0;ch<outChannels;++ch) {
+                    auto& stage=channel[static_cast<size_t>(ch)];
+                    const float filtered=stage.finish(dry[ch][i],c,wetChannels[ch][i],mix[i]);
+                    outputs[ch][offset+i]=stage.postAmbience(filtered,amount[i],after[i])*o;
+                }
             }
         }
     }

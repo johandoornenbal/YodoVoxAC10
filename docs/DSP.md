@@ -1,4 +1,4 @@
-# v0.6 clean and edge voicing
+# v0.7 clean and edge voicing
 
 The target is the playing experience of a small British combo; prioritise dynamic clean sounds and the breakup threshold rather than high gain.
 
@@ -24,9 +24,11 @@ The optional voice blends in a 128 Hz second-order high-pass ahead of saturation
 
 Use the tight preset with the offline comparison tool and disable Cabinet for a direct amp comparison. The reference was poingg’s AC-10 Edge Of Breakup DI. Input voltage calibration is unknown. The independent WaveNet evaluation is intended for relative comparison only.
 
+The default flow above places Reverb before the cabinet. After cab sends the filtered signal to a second room before Output. Smoothed sends allow the previous tail to decay. For static linear filters, the two positions can sound identical. Changes during a ringing tail are easier to hear.
+
 ## Cabinet impulse responses
 
-The plug-in uses JUCE zero-latency convolution after the amp room mix and before output trim. The built-in filter stays active for a 15 ms crossfade. Replacing an active IR fades through the built-in cabinet. The existing cabinet bypass applies to either choice. The standalone calibration renderer retains the built-in and bypass paths.
+The plug-in uses JUCE zero-latency convolution before output trim. The built-in filter stays active for a 15 ms crossfade. Replacing an active IR fades through the built-in cabinet. The existing cabinet bypass applies to either choice. The standalone calibration renderer retains the built-in and bypass paths.
 
 The loader prepares a separate engine outside the audio callback. Processing uses fixed chunks of up to 256 samples and a nonblocking swap. The session embeds the original file and selected mode. A project without IR data uses the original cabinet.
 

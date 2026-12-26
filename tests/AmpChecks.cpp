@@ -85,11 +85,12 @@ int main() try {
             check(std::all_of(dry.begin(),dry.end(),[](float v){return std::isfinite(v);}),"mono room switch");
         }
     }
-    // A cabinet that mutes after the initial impulse must also mute the room tail.
+    // A time-varying gate distinguishes the two otherwise linear signal orders.
+    for(bool after:{false,true})
     for(float level:{0.f,10.f}) {
         yodo::AmpEngine engine;
         yodo::Controls controls;
-        controls.reverb=level;controls.cabinet=true;
+        controls.reverbAfter=after;controls.reverb=level;controls.cabinet=true;
         engine.prepare(48000.,controls);
         std::vector<float> audio(24000,0.f);audio[0]=.8f;
         float* channels[]={audio.data()};
@@ -101,8 +102,8 @@ int main() try {
                 if(pos>=1024) x[0][i]=0.f;
             }
         });
-        check(level>0?tail>1.e-5f:tail<1.e-6f,"reverb must feed the IR");
-        check(rms(audio)<1.e-6f,"room leaked past muted cabinet");
+        check(level>0 && !after?tail>1.e-5f:tail<1.e-6f,"reverb must feed the IR");
+        check(after && level>0?rms(audio)>1.e-6f:rms(audio)<1.e-6f,"post-cabinet tail");
     }
     yodo::Oversampler os;os.reset();
     std::array<float,80> impulse{};

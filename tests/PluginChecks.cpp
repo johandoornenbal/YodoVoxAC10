@@ -11,8 +11,15 @@ int main(int argc,char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
     REQUIRE(p && p->hasEditor() && p->getLatencySamples()==16);
-    REQUIRE(p->getParameters().size()==12);
+    REQUIRE(p->getParameters().size()==13);
     auto params=p->getParameters();
+    REQUIRE(params[12]->getValue()==0.f);
+    params[12]->setValueNotifyingHost(1.f);
+    juce::MemoryBlock afterState;p->getStateInformation(afterState);
+    params[12]->setValueNotifyingHost(0.f);
+    p->setStateInformation(afterState.getData(),static_cast<int>(afterState.getSize()));
+    REQUIRE(params[12]->getValue()==1.f);
+    params[12]->setValueNotifyingHost(0.f);
     REQUIRE(params[8]->getValue()==0.f);
     REQUIRE(params[11]->getValue()==0.f);
     params[11]->setValueNotifyingHost(.08f);
@@ -41,8 +48,14 @@ int main(int argc,char** argv) {
     }
     // Editor creation and destruction on the JUCE message thread.
     auto editor=std::unique_ptr<juce::AudioProcessorEditor>(p->createEditor());
-    REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==610);
+    REQUIRE(editor && editor->getWidth()==820 && editor->getHeight()==628);
     REQUIRE(editor->getNumChildComponents()>=9);
+    auto* route=dynamic_cast<juce::TextButton*>(editor->findChildWithID("reverbAfter"));
+    REQUIRE(route && route->getButtonText()=="Before cab");
+    route->setToggleState(true,juce::sendNotificationSync);
+    REQUIRE(route->getButtonText()=="After cab" && params[12]->getValue()==1.f);
+    route->setToggleState(false,juce::sendNotificationSync);
+    REQUIRE(params[12]->getValue()==0.f);
     if(argc==2) {
         auto* menu=editor->findChildWithID("preset");
         REQUIRE(menu);
