@@ -58,7 +58,7 @@ AudioProcessorValueTreeState::ParameterLayout makeLayout() {
             juce::AudioParameterFloatAttributes().withLabel("%")));
     }
     l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"ampReverb",7},
-        "Amp Reverb",juce::StringArray{"Original","Princeton Spring"},0));
+        "Amp Reverb",juce::StringArray{"Original Reverb","Princeton Spring"},0));
     return l;
 }
 

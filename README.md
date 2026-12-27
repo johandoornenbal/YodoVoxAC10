@@ -8,7 +8,7 @@ A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime
 
 ## Choose the amp reverb
 
-Use the menu beside **Before / After** to switch between **Original** (the existing Vox room) and **Princeton Spring** (the two-spring tank from [YodoPrinceton](https://github.com/johandoornenbal/YodoPrinceton)). The **Reverb** knob sets the amount for either model. New instances and older sessions start on Original. The host can automate the selection and saves it with the session. Changing amp presets leaves the model and routing in place.
+Use the menu beside **Before / After** to switch between **Original Reverb** (the existing Vox room) and **Princeton Spring** (the two-spring tank from [YodoPrinceton](https://github.com/johandoornenbal/YodoPrinceton)). The **Reverb** knob sets the amount for either model. New instances and older sessions start on Original Reverb. The host can automate the selection and saves it with the session. Changing amp presets leaves the model and routing in place.
 
 Try **Chime**, **Princeton Spring**, **Before** and Reverb around 3, with Airwindows Mix at zero. Short muted notes bring out the spring attack. Before feeds the return through the Vox power stage and speaker. After lets the spring ring out behind the cabinet. The separate Airwindows section works with either model.
 

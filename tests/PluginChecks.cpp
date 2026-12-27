@@ -15,7 +15,7 @@ int main(int argc,char** argv) {
     auto params=p->getParameters();
     auto* amp=dynamic_cast<juce::AudioParameterChoice*>(params[32]);
     REQUIRE(amp && amp->getIndex()==0 && amp->choices.size()==2);
-    REQUIRE(amp->choices[0]=="Original" && amp->choices[1]=="Princeton Spring");
+    REQUIRE(amp->choices[0]=="Original Reverb" && amp->choices[1]=="Princeton Spring");
     auto* choice=dynamic_cast<juce::AudioParameterChoice*>(params[14]);
     REQUIRE(choice && choice->choices.size()==4 && choice->getIndex()==0);
     REQUIRE(choice->choices[1]=="kWoodRoom" && choice->choices[2]=="kRockstar2" && choice->choices[3]=="kGuitarHall2");

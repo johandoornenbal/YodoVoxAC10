@@ -24,11 +24,11 @@ The optional voice blends in a 128 Hz second-order high-pass ahead of saturation
 
 Use the tight preset with the offline comparison tool and disable Cabinet for a direct amp comparison. The reference was poingg’s AC-10 Edge Of Breakup DI. Input voltage calibration is unknown. The independent WaveNet evaluation is intended for relative comparison only.
 
-Amp Reverb is appended to the host parameter list. Missing values restore Original. A 35 ms linear crossfade blends the returns while both models keep processing, including when switching mid-tail. This costs extra CPU and keeps the signal latency at 16 samples.
+Amp Reverb is appended to the host parameter list. Missing values restore Original Reverb. A 35 ms linear crossfade blends the returns while both models keep processing, including when switching mid-tail. This costs extra CPU and keeps the signal latency at 16 samples.
 
 Princeton Spring uses the YodoPrinceton bcf9ba8 tank with unequal travel times, dispersion, scattering and frequency-dependent losses. Before averages four driven interstage samples per input sample and interpolates the wet return into the Vox compression stage. After drives an independent tank from the cabinet output. Both use the Princeton level taper.
 
-For Original, the default flow above places Reverb before the cabinet. After cab sends the filtered signal to a second room before Output. Smoothed sends allow the previous tail to decay. For static linear filters, the two positions can sound identical. Changes during a ringing tail are easier to hear.
+For Original Reverb, the default flow above places Reverb before the cabinet. After cab sends the filtered signal to a second room before Output. Smoothed sends allow the previous tail to decay. For static linear filters, the two positions can sound identical. Changes during a ringing tail are easier to hear.
 
 ## Cabinet impulse responses
 
