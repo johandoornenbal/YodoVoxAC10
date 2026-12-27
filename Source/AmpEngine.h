@@ -35,6 +35,7 @@ struct Controls {
     bool tight = false;
     bool reverbAfter = false;
     float irLevel = 0.f;    // dB, loaded cabinet IR only
+    bool spring = false;
 };
 
 struct Preset { const char* name; Controls controls; };
@@ -155,12 +156,89 @@ public:
     }
 };
 
+// Ported from YodoPrinceton bcf9ba8. The original room uses a different allpass.
+struct SpringDelay {
+    std::vector<float> data;
+    std::size_t pos{};
+    float lp{};
+    void prepare(double sr,float ms) { data.assign(std::max<std::size_t>(1, static_cast<std::size_t>(sr*ms*.001)),0.f); pos=0;lp=0; }
+    float allpass(float x) noexcept {
+        const float out=data[pos]+.57f*x;
+        data[pos]=x-.57f*out;
+        advance();
+        return out;
+    }
+    void advance() noexcept { if(++pos==data.size())pos=0; }
+};
+
+// Type 4 long tank. The pickup sees a one-way transit first, then
+// successive round trips. Stretched allpasses delay the upper partials
+// most strongly near the spring's dispersive cutoff.
+class SpringTank {
+    struct Path {
+        SpringDelay travel;
+        std::array<SpringDelay,36> sections;
+        std::array<SpringDelay,4> scattering;
+        float gain{},loss{},reflection{};
+        void prepare(double sr,float ms,float cutoff,float seconds) {
+            travel.prepare(sr,ms);
+            for(size_t i=0;i<sections.size();++i) {
+                const float spread=1.f+.035f*(static_cast<float>(i%7)-3.f);
+                sections[i].prepare(sr,500.f*spread/cutoff+500.f/static_cast<float>(sr));
+            }
+            // Small reflections at the spring joins build density on
+            // later passes while retaining the distinct first chirp.
+            constexpr float times[]{.83f,1.63f,2.77f,4.31f};
+            for(size_t i=0;i<scattering.size();++i)
+                scattering[i].prepare(sr,times[i]*ms/72.f);
+            gain=std::pow(.001f,(ms+11.f)/(1000.f*seconds));
+            loss=pole(5700.f,sr);
+            reflection=0;
+        }
+        float tick(float send) noexcept {
+            float y=travel.data[travel.pos];
+            // Tap the two-way delay at half length for the first arrival.
+            float pickup=travel.data[(travel.pos+travel.data.size()/2)%travel.data.size()];
+            travel.lp+=loss*(y-travel.lp);
+            reflection=gain*travel.lp;
+            for(auto& d:scattering)reflection=d.allpass(reflection);
+            for(auto& d:sections)send=d.allpass(send);
+            travel.data[travel.pos]=send;
+            travel.advance();
+            return pickup;
+        }
+    };
+    Path a,b;
+    Biquad driver, pickup, band;
+    OnePole rumble;
+public:
+    void prepare(double sr,int channel) {
+        a.prepare(sr,64.f+.45f*channel,4100.f,3.55f);
+        b.prepare(sr,80.f-.55f*channel,3650.f,3.15f);
+        driver.highpass(285.f,.68f,sr);
+        band.peak(2150.f,.85f,3.5f,sr);
+        pickup.lowpass(4850.f,.65f,sr);
+        rumble.init(165.f,sr);
+    }
+    float tick(float x) noexcept {
+        // Weak energy-preserving coupling at the anchors, with polarity
+        // reversal on reflection. Capture both states before advancing.
+        const float u=a.reflection,v=b.reflection;
+        const float send=driver.tick(x);
+        const float left=a.tick(send-.96f*u+.28f*v);
+        const float right=b.tick(.91f*send-.28f*u-.96f*v);
+        return .52f*rumble.high(pickup.tick(band.tick(left+right)));
+    }
+};
+
 class AmpChannel {
     Oversampler os;
     OnePole inputHP, preLow, bright, interHP, interLow, envelope, postHP;
     OnePole cabHP, air;
     Biquad tightHP, sparkle, bite, cabBody,cabChime,cabLP,cabLP2;
     Room room,postRoom;
+    SpringTank spring,postSpring;
+    float previousReturn{},sendSum{};
 public:
     void prepare(double sr,int ch) {
         os.reset(); double fs=sr*4.;
@@ -174,9 +252,17 @@ public:
         cabHP.init(74.f,sr); cabBody.peak(128.f,1.1f,4.0f,sr);
         cabChime.peak(2150.f,.67f,-1.5f,sr);
         cabLP.lowpass(5100.f,.84f,sr);cabLP2.lowpass(6500.f,.71f,sr);
+        previousReturn=sendSum=0.f;
+        spring.prepare(sr,ch);postSpring.prepare(sr,ch);
         room.prepare(sr,ch);postRoom.prepare(sr,ch);
     }
-    float tick(float in,float gain,float bass,float treble,float master,float tight) noexcept {
+    float tick(float in,float gain,float bass,float treble,float master,float tight,
+               float springLevel,float after) noexcept {
+        // Average the four preamp phases into the driver. Interpolate the
+        // return into the Vox power stage, as in the Princeton's Before path.
+        const float wet=springLevel*spring.tick(.25f*sendSum*(1.f-after));
+        const float step=.25f*(wet-previousReturn);
+        sendSum=0.f;
         // Crossfade fixed filters so moving Gain never retunes a live biquad.
         const float edge=std::clamp((gain-6.f)/11.f,0.f,1.f);
         const float bias=(.14f+.26f*edge)*(1.f-tight)+.035f*tight;
@@ -189,7 +275,10 @@ public:
             x+=tight*(.96f*filtered-x);
             const float lows=preLow.low(x), highs=bright.high(x);
             x+=((bass-1.f)+edge*(std::max(0.f,bass-1.f)-.18f))*lows+(1.65f*treble-1.f)*highs;
-            const float a=interLow.low(interHP.high(std::tanh(x*gain*(1.f+.20f*tight)+bias)-rest));
+            const float preamp=interLow.low(interHP.high(std::tanh(x*gain*(1.f+.20f*tight)+bias)-rest));
+            sendSum+=std::tanh(1.6f*preamp);
+            previousReturn+=step;
+            const float a=preamp+previousReturn;
             const float e=envelope.low(std::abs(a)*master);
             const float b=a*master/(1.f+(.16f+.48f*edge+.12f*tight)*e);
             const float stage=postHP.high(.86f*(std::tanh(b+offset)-zero)+.11f*a);
@@ -202,8 +291,8 @@ public:
     float ambience(float y,float verb,float after) noexcept {
         return y+verb*room.tick(y*(1.f-after));
     }
-    float postAmbience(float y,float verb,float after) noexcept {
-        return y+verb*postRoom.tick(y*after);
+    float postAmbience(float y,float verb,float after,float springLevel) noexcept {
+        return y+verb*postRoom.tick(y*after)+springLevel*postSpring.tick(1.6f*y*after);
     }
     float finish(float y,float cab,float ir,float mix,float irGain) noexcept {
         float c=cabLP2.tick(cabLP.tick(cabChime.tick(cabBody.tick(cabHP.high(y)))));
@@ -215,6 +304,8 @@ public:
 class AmpEngine {
     std::array<AmpChannel,2> channel;
     Smoother input,gain,bass,treble,master,reverb,output,cab,tightMode,position,irGain;
+    float springMix{},springStep{};
+    bool useSpring{};
     static float drive(float x) noexcept {
         x=legacyGainFromDial(x)*.1f;
         return 1.5f+3.f*x+53.f*x*x;
@@ -231,12 +322,16 @@ public:
         for(int i=0;i<2;++i)channel[static_cast<std::size_t>(i)].prepare(sr,i);
         input.reset(dbGain(c.input),sr); gain.reset(drive(c.gain),sr);
         bass.reset(tone(c.bass),sr);treble.reset(tone(c.treble),sr);master.reset(power(c.master),sr);
+        useSpring=c.spring;
+        springMix=useSpring?1.f:0.f;
+        springStep=static_cast<float>(1./(.035*sr));
         position.reset(c.reverbAfter?1.f:0.f,sr);
         irGain.reset(dbGain(std::clamp(c.irLevel,-18.f,6.f)),sr);
         reverb.reset(wet(c.reverb),sr);output.reset(dbGain(c.output),sr);cab.reset(c.cabinet?1.f:0.f,sr);tightMode.reset(c.tight?1.f:0.f,sr);
     }
     void setControls(Controls c) noexcept {
         input.target=dbGain(c.input);gain.target=drive(c.gain);bass.target=tone(c.bass);treble.target=tone(c.treble);
+        useSpring=c.spring;
         position.target=c.reverbAfter?1.f:0.f;
         irGain.target=dbGain(std::clamp(c.irLevel,-18.f,6.f));
         master.target=power(c.master);reverb.target=wet(c.reverb);output.target=dbGain(c.output);cab.target=c.cabinet?1.f:0.f;tightMode.target=c.tight?1.f:0.f;
@@ -245,7 +340,7 @@ public:
     template<class Cabinet>
     void processWithCabinet(float* const* outputs,int outChannels,int inChannels,int n,Cabinet&& cabinet) noexcept {
         constexpr int capacity=256;
-        float after[capacity],amount[capacity];
+        float after[capacity],amount[capacity],springLevel[capacity];
         float dry[2][capacity],wetL[capacity],wetR[capacity],mix[capacity];
         float* wetChannels[]={wetL,wetR};
         for(int offset=0;offset<n;offset+=capacity) {
@@ -253,11 +348,16 @@ public:
             for(int i=0;i<size;++i) {
                 const float in=input.tick(),g=gain.tick(),b=bass.tick(),t=treble.tick(),
                             m=master.tick(),tight=tightMode.tick();
-                amount[i]=reverb.tick();after[i]=position.tick();
+                // Keep both tails running and crossfade only their returns.
+                springMix=std::clamp(springMix+(useSpring?springStep:-springStep),0.f,1.f);
+                const float level=reverb.tick();
+                amount[i]=level*(1.f-springMix);
+                springLevel[i]=level*(.105f/.055f)*springMix;
+                after[i]=position.tick();
                 for(int ch=0;ch<outChannels;++ch) {
                     const float x=std::clamp(finite(outputs[ch%inChannels][offset+i])*in,-16.f,16.f);
                     auto& stage=channel[static_cast<size_t>(ch)];
-                    wetChannels[ch][i]=dry[ch][i]=stage.ambience(stage.tick(x,g,b,t,m,tight),amount[i],after[i]);
+                    wetChannels[ch][i]=dry[ch][i]=stage.ambience(stage.tick(x,g,b,t,m,tight,springLevel[i],after[i]),amount[i],after[i]);
                 }
             }
             cabinet(wetChannels,outChannels,size,mix);
@@ -266,7 +366,7 @@ public:
                 for(int ch=0;ch<outChannels;++ch) {
                     auto& stage=channel[static_cast<size_t>(ch)];
                     const float filtered=stage.finish(dry[ch][i],c,wetChannels[ch][i],mix[i],irTrim);
-                    outputs[ch][offset+i]=stage.postAmbience(filtered,amount[i],after[i])*o;
+                    outputs[ch][offset+i]=stage.postAmbience(filtered,amount[i],after[i],springLevel[i])*o;
                 }
             }
         }

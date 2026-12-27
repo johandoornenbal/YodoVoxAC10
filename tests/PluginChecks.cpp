@@ -11,8 +11,11 @@ int main(int argc,char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
     REQUIRE(p && p->hasEditor() && p->getLatencySamples()==16);
-    REQUIRE(p->getParameters().size()==32);
+    REQUIRE(p->getParameters().size()==33);
     auto params=p->getParameters();
+    auto* amp=dynamic_cast<juce::AudioParameterChoice*>(params[32]);
+    REQUIRE(amp && amp->getIndex()==0 && amp->choices.size()==2);
+    REQUIRE(amp->choices[0]=="Original" && amp->choices[1]=="Princeton Spring");
     auto* choice=dynamic_cast<juce::AudioParameterChoice*>(params[14]);
     REQUIRE(choice && choice->choices.size()==4 && choice->getIndex()==0);
     REQUIRE(choice->choices[1]=="kWoodRoom" && choice->choices[2]=="kRockstar2" && choice->choices[3]=="kGuitarHall2");
@@ -21,10 +24,12 @@ int main(int argc,char** argv) {
     REQUIRE(std::abs(levelParam->convertFrom0to1(levelParam->getValue()))<.001f);
     REQUIRE(params[12]->getValue()==0.f);
     params[12]->setValueNotifyingHost(1.f);
+    amp->setValueNotifyingHost(1.f);
     juce::MemoryBlock afterState;p->getStateInformation(afterState);
     params[12]->setValueNotifyingHost(0.f);
+    amp->setValueNotifyingHost(0.f);
     p->setStateInformation(afterState.getData(),static_cast<int>(afterState.getSize()));
-    REQUIRE(params[12]->getValue()==1.f);
+    REQUIRE(params[12]->getValue()==1.f && amp->getIndex()==1);
     params[12]->setValueNotifyingHost(0.f);
     REQUIRE(params[8]->getValue()==0.f);
     REQUIRE(params[11]->getValue()==0.f);
@@ -64,7 +69,7 @@ int main(int argc,char** argv) {
     REQUIRE(legacyStateXml);
     juce::AudioProcessor::copyXmlToBinary(*legacyStateXml,legacyState);
     p->setStateInformation(legacyState.getData(),static_cast<int>(legacyState.getSize()));
-    REQUIRE(choice->getIndex()==0);
+    REQUIRE(choice->getIndex()==0 && amp->getIndex()==0);
     REQUIRE(std::abs(params[20]->getValue()-.15f)<.001f);
     REQUIRE(std::abs(gainParam->convertFrom0to1(gainParam->getValue())-4.f)<.01f);
     REQUIRE(std::abs(gainParam->getValue()-.15f)<.001f);
@@ -131,15 +136,23 @@ int main(int argc,char** argv) {
     REQUIRE(route->getToggleState() && params[12]->getValue()==1.f);
     route->setToggleState(false,juce::sendNotificationSync);
     REQUIRE(params[12]->getValue()==0.f);
+    auto* ampMenu=dynamic_cast<juce::ComboBox*>(editor->findChildWithID("ampReverb"));
+    REQUIRE(ampMenu && ampMenu->getNumItems()==2);
+    ampMenu->setSelectedId(1,juce::sendNotificationSync);
+    REQUIRE(amp->getIndex()==0);
+    ampMenu->setSelectedId(2,juce::sendNotificationSync);
+    REQUIRE(amp->getIndex()==1 && params[12]->getValue()==0.f);
     if(argc==2) {
         auto* menu=editor->findChildWithID("preset");
         REQUIRE(menu);
         static_cast<juce::ComboBox*>(menu)->setSelectedId(6,juce::sendNotificationSync);
+        REQUIRE(amp->getIndex()==1);
         auto image=editor->createComponentSnapshot(editor->getLocalBounds(),true,2.f);
         juce::FileOutputStream stream(juce::File::getCurrentWorkingDirectory().getChildFile(argv[1]));
         REQUIRE(stream.openedOk() && stream.setPosition(0) && stream.truncate().wasOk());
         REQUIRE(juce::PNGImageFormat().writeImageToStream(image,stream));
     }
+    ampMenu->setSelectedId(1,juce::sendNotificationSync);
     // IR tests
     // Load a delayed stereo impulse through the same drop target used by the editor.
     auto* drop=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());

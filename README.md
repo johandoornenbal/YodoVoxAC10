@@ -2,11 +2,17 @@
 
 A guitar amplifier effect for macOS (Apple Silicon), inspired by the clean chime and soft breakup of a small British ten-watt valve combo. VST3 and AU, with a custom Doornenbal Audio editor.
 
-![YodoVoxAC10 v0.8 editor (before the new routing tumbler and IR level control)](docs/images/editor.png)
+![YodoVoxAC10 editor](docs/images/editor.png)
 
-**Version 0.11 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
+**Version 0.12 is an original DSP design voiced against AC10C1 references.** Its priorities are clear clean tones, pick-sensitive edge-of-breakup and a usable progression into crunch. No third-party amp captures, impulse responses or brand artwork are bundled. This project is independent and unaffiliated with Vox.
 
-## Playing v0.11
+## Choose the amp reverb
+
+Use the menu beside **Before / After** to switch between **Original** (the existing Vox room) and **Princeton Spring** (the two-spring tank from [YodoPrinceton](https://github.com/johandoornenbal/YodoPrinceton)). The **Reverb** knob sets the amount for either model. New instances and older sessions start on Original. The host can automate the selection and saves it with the session. Changing amp presets leaves the model and routing in place.
+
+Try **Chime**, **Princeton Spring**, **Before** and Reverb around 3, with Airwindows Mix at zero. Short muted notes bring out the spring attack. Before feeds the return through the Vox power stage and speaker. After lets the spring ring out behind the cabinet. The separate Airwindows section works with either model.
+
+## Playing v0.12
 
 The Gain dial now has a much gentler taper. Old Gain 1.5 is new Gain 4.0; old Chime (2.4) is about 5.0. The factory presets and older saved settings are translated to the new dial scale, and normalized host automation retains its previous meaning. Maximum gain is unchanged.
 

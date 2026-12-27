@@ -57,6 +57,8 @@ AudioProcessorValueTreeState::ParameterLayout makeLayout() {
             juce::NormalisableRange<float>(0.f,100.f,.1f),spec.initial,
             juce::AudioParameterFloatAttributes().withLabel("%")));
     }
+    l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"ampReverb",7},
+        "Amp Reverb",juce::StringArray{"Original","Princeton Spring"},0));
     return l;
 }
 
@@ -69,6 +71,7 @@ public:
         woodSelect=state.getRawParameterValue("woodSelect");
         woodMix=state.getRawParameterValue("woodMix");
         woodReso=state.getRawParameterValue("woodReso");
+        ampReverb=state.getRawParameterValue("ampReverb");
         reverbAfter=state.getRawParameterValue("reverbAfter");
         irLevel=state.getRawParameterValue("irLevel");
         tight=state.getRawParameterValue("tight");
@@ -97,7 +100,7 @@ public:
     }
     yodo::Controls controls() const noexcept {
         return {values[0]->load(),values[1]->load(),values[2]->load(),values[3]->load(),
-                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f,reverbAfter->load()>.5f,irLevel->load()};
+                values[4]->load(),values[5]->load(),values[6]->load(),cabinet->load()>.5f,tight->load()>.5f,reverbAfter->load()>.5f,irLevel->load(),ampReverb->load()>.5f};
     }
     yodo::RoomSettings roomSettings() const noexcept {
         yodo::RoomSettings s;
@@ -164,6 +167,7 @@ public:
                     tree.appendChild(param,nullptr);
                 };
                 ensureRoomParam("roomAlgorithm",0.f);
+                ensureRoomParam("ampReverb",0.f);
                 for(int m=0;m<3;++m) for(int i=0;i<yodo::roomCounts[m];++i) {
                     const auto& spec=yodo::roomParameters[m][i];
                     ensureRoomParam(spec.id,spec.initial);
@@ -207,7 +211,7 @@ private:
     std::array<std::atomic<float>*,7> values{};
     std::atomic<float>* cabinet{};
     std::atomic<float>* tight{};
-    std::atomic<float>* reverbAfter{};
+    std::atomic<float>* reverbAfter{}, *ampReverb{};
     std::atomic<float>* irLevel{};
 };
 
@@ -329,6 +333,11 @@ public:
             }
         };
         addAndMakeVisible(route);
+        ampMenu.setComponentID("ampReverb");
+        ampMenu.addItemList(proc.state.getParameter("ampReverb")->getAllValueStrings(),1);
+        ampMenu.setTooltip("Amp reverb model. Use Reverb for level and Before / After for cabinet routing.");
+        addAndMakeVisible(ampMenu);
+        ampAttachment=std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment>(proc.state,"ampReverb",ampMenu);
         route.setComponentID("reverbAfter");
         routeAttachment=std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(proc.state,"reverbAfter",route);
         addAndMakeVisible(tight);
@@ -424,6 +433,7 @@ public:
     }
     ~Editor() override { stopTimer();proc.tuner.enabled.store(false);setLookAndFeel(nullptr); }
     void resized() override {
+        ampMenu.setBounds(365,252,190,26);
         route.setBounds(563,253,129,24);
         source.setBounds(144,297,260,32);
         previousIR.setBounds(412,297,79,32);nextIR.setBounds(497,297,61,32);
@@ -476,7 +486,7 @@ public:
         meter(g,45,290,"IN",shownIn);meter(g,45,330,"OUT",shownOut);
         g.setColour(Colour(0xff405048));g.drawVerticalLine(616,284.f,369.f);
         g.setColour(Colour(muted));g.setFont(juce::FontOptions(12.f));g.drawText("4x oversampling",650,324,140,21,juce::Justification::centredLeft);
-        g.drawText("DSP prototype  v0.11",650,348,140,21,juce::Justification::centredLeft);
+        g.drawText("DSP prototype  v0.12",650,348,140,21,juce::Justification::centredLeft);
         g.setColour(Colour(0xff101613));g.fillRoundedRectangle(30,556,760,5,2);
         g.setColour(Colour(accent));g.fillRoundedRectangle(30,556,134,5,2);
     }
@@ -585,10 +595,10 @@ private:
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,7> dialAttachments;
     std::array<juce::Slider,3> wood;
     std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,3> woodAttachments;
-    juce::ComboBox roomMenu;
+    juce::ComboBox ampMenu,roomMenu;
     std::array<std::array<juce::Slider,6>,3> roomDials;
     std::array<std::array<std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment>,6>,3> roomAttachments;
-    std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> roomMenuAttachment;
+    std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> ampAttachment,roomMenuAttachment;
     int visibleRoom=-1;
     juce::ComboBox source;
     juce::TextButton previousIR{"Previous"},nextIR{"Next"};

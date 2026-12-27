@@ -24,3 +24,10 @@ jobs:
         with:
           name: YodoVoxAC10-macOS-arm64
           path: dist/*.zip
+
+      - name: Capture the editor with Princeton Spring selected
+        run: build/plugin_checks editor.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vox-editor
+          path: editor.png

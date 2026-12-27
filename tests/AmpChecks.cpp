@@ -174,11 +174,13 @@ int main() try {
             check(std::all_of(dry.begin(),dry.end(),[](float v){return std::isfinite(v);}),"mono room switch");
         }
     }
-    // A time-varying gate distinguishes the two otherwise linear signal orders.
+    // Check cabinet placement for each model with a time-varying gate.
+    for(bool spring:{false,true})
     for(bool after:{false,true})
     for(float level:{0.f,10.f}) {
         yodo::AmpEngine engine;
         yodo::Controls controls;
+        controls.spring=spring;
         controls.reverbAfter=after;controls.reverb=level;controls.cabinet=true;
         engine.prepare(48000.,controls);
         std::vector<float> audio(24000,0.f);audio[0]=.8f;
@@ -193,6 +195,33 @@ int main() try {
         });
         check(level>0 && !after?tail>1.e-5f:tail<1.e-6f,"reverb must feed the IR");
         check(after && level>0?rms(audio)>1.e-6f:rms(audio)<1.e-6f,"post-cabinet tail");
+    }
+    for(double sr:{44100.,48000.,96000.}) {
+        yodo::Controls c;
+        c.reverb=0;
+        auto dry=signal(sr,.08f,24000),muted=dry;
+        render(dry,sr,c);
+        c.spring=true;
+        render(muted,sr,c);
+        check(dry==muted,"spring changed dry amp");
+        c.reverb=5;
+        auto spring=signal(sr,.08f,24000),split=spring,original=spring;
+        render(spring,sr,c);
+        render(split,sr,c,17);
+        c.spring=false;
+        render(original,sr,c);
+        check(spring==split && spring!=original && spring!=dry,"spring model or block size");
+        // Exercise both directions while a sustained note fills both tanks.
+        yodo::AmpEngine engine;
+        engine.prepare(sr,c);
+        auto note=signal(sr,.05f,24000);
+        for(int start:{0,8000,16000}) {
+            c.spring=start==8000;
+            engine.setControls(c);
+            float* ptr[]={note.data()+start};
+            engine.process(ptr,1,1,8000);
+            check(std::all_of(ptr[0],ptr[0]+8000,[](float x){return std::isfinite(x);}),"reverb switch");
+        }
     }
     // A unity external convolution makes exact level ratios testable without
     // file I/O. The trim must scale only the selected IR, before post reverb.

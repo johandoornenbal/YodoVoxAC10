@@ -1,4 +1,4 @@
-# v0.11 clean and edge voicing
+# v0.12 clean and edge voicing
 
 The target is the playing experience of a small British combo; prioritise dynamic clean sounds and the breakup threshold rather than high gain.
 
@@ -6,7 +6,7 @@ The target is the playing experience of a small British combo; prioritise dynami
 
 Input trim → 4× FIR interpolation → coupling high-pass → broad low/high contour → asymmetric preamp saturation → interstage coupling / bandwidth → second stage with envelope-derived compression → DC rejection → gain-dependent presence → FIR decimation → parallel room ambience → optional built-in cabinet or IR → output trim.
 
-Nine controls are smoothed over an 18 ms time constant, including a cabinet crossfade. The processing path is per-channel, with distinct room delay timings for mono-to-stereo or stereo guitar. The stereo amp dynamics are independent. Delay memory is allocated only at prepare time. No disk reads, model parsing or network calls occur during processing. The core is dependency-free C++20.
+Continuous controls are smoothed over an 18 ms time constant, including a cabinet crossfade. The processing path is per-channel, with distinct room delay timings for mono-to-stereo or stereo guitar. The stereo amp dynamics are independent. Delay memory is allocated only at prepare time. No disk reads, model parsing or network calls occur during processing. The core is dependency-free C++20.
 
 The four-times oversampler is a pair of 65-tap Blackman-windowed sinc FIRs, each delayed 32 oversampled samples. The decimated output has 16 host samples' algorithmic delay. It mitigates aliasing but is not a brick-wall filter. Room and the speaker contour will introduce frequency-dependent phase; no extra fixed latency is reported.
 
@@ -24,7 +24,11 @@ The optional voice blends in a 128 Hz second-order high-pass ahead of saturation
 
 Use the tight preset with the offline comparison tool and disable Cabinet for a direct amp comparison. The reference was poingg’s AC-10 Edge Of Breakup DI. Input voltage calibration is unknown. The independent WaveNet evaluation is intended for relative comparison only.
 
-The default flow above places Reverb before the cabinet. After cab sends the filtered signal to a second room before Output. Smoothed sends allow the previous tail to decay. For static linear filters, the two positions can sound identical. Changes during a ringing tail are easier to hear.
+Amp Reverb is appended to the host parameter list. Missing values restore Original. A 35 ms linear crossfade blends the returns while both models keep processing, including when switching mid-tail. This costs extra CPU and keeps the signal latency at 16 samples.
+
+Princeton Spring uses the YodoPrinceton bcf9ba8 tank with unequal travel times, dispersion, scattering and frequency-dependent losses. Before averages four driven interstage samples per input sample and interpolates the wet return into the Vox compression stage. After drives an independent tank from the cabinet output. Both use the Princeton level taper.
+
+For Original, the default flow above places Reverb before the cabinet. After cab sends the filtered signal to a second room before Output. Smoothed sends allow the previous tail to decay. For static linear filters, the two positions can sound identical. Changes during a ringing tail are easier to hear.
 
 ## Cabinet impulse responses
 
